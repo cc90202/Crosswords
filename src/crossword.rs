@@ -497,7 +497,7 @@ impl Crossword {
     }
 
     /// # fill_with_provided_letters - Riempi le celle con le lettere fornite
-    /// Operazione che viene fatta inizalmente per fare un primo popolamento dello schema
+    /// Operazione che viene fatta inizialmente per fare un primo popolamento dello schema
     ///
     /// # Returns
     /// Un `Result` che indica se l'operazione è riuscita o meno.
