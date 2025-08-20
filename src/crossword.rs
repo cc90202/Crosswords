@@ -3,12 +3,45 @@ use crate::constants::CROSSWORDS_MIN_ROW;
 use dialoguer::Input;
 use dialoguer::console::Style;
 use dialoguer::theme::ColorfulTheme;
+use std::collections::BTreeMap;
 use std::error::Error;
 use std::fmt;
 use std::str::FromStr;
 use tokio::fs::read_to_string;
 
-// Modella la cella di un cruciverba
+/// # Direction - Enum per rappresentare la direzione di una parola nel cruciverba
+#[derive(Debug, Clone, Copy)]
+enum Direction {
+    Horizontal,
+    Vertical,
+}
+
+/// # Word - Struttura che rappresenta una parola nel cruciverba
+#[derive(Debug, Clone)]
+pub struct Word {
+    direction: Direction,
+    // Coordinate delle celle (row, col) nell'ordine della parola
+    cells: Vec<(usize, usize)>,
+}
+
+impl Word {
+    /// # as_string - Converte le celle della parola in una stringa
+    ///
+    /// # Arguments
+    /// * `grid` - La griglia del cruciverba, usata per ottenere
+    ///   le lettere delle celle.
+    ///
+    /// # Returns
+    /// Una stringa che rappresenta la parola, con le lettere delle celle
+    fn as_string(&self, grid: &[Vec<CrosswordCell>]) -> String {
+        self.cells
+            .iter()
+            .map(|&(r, c)| grid[r][c].letter.unwrap_or('_'))
+            .collect()
+    }
+}
+
+/// # CrosswordCell - Struttura che rappresenta una cella del cruciverba
 #[derive(Debug, Clone, Default)]
 struct CrosswordCell {
     letter: Option<char>, // La lettera inserita, se presente
@@ -57,7 +90,7 @@ impl fmt::Display for CrosswordCell {
     }
 }
 
-// Wrapper per gestire input opzionale di un singolo char
+/// # OptionalChar - Struttura per rappresentare un carattere opzionale
 #[derive(Debug, Clone, Copy)]
 struct OptionalChar(pub Option<char>);
 
@@ -75,7 +108,7 @@ impl FromStr for OptionalChar {
         if s.is_empty() {
             Ok(OptionalChar(None))
         } else if s.chars().count() == 1 {
-            // Converte in maiscolo il primo carattere
+            // Converte in maiuscolo il primo carattere
             let c = s.chars().next().unwrap().to_ascii_uppercase();
             Ok(OptionalChar(Some(c)))
         } else {
@@ -134,16 +167,17 @@ pub fn ask_dimension(label: &str, theme: &ColorfulTheme) -> Result<usize, String
         .map_err(|e: std::num::ParseIntError| e.to_string())
 }
 
-// Modella un cruciverba
-// Contiene le dimensioni e la griglia di celle
-// La griglia è una matrice di CrosswordCell
-// Ogni cella può contenere una lettera e un numero
-// Le dimensioni sono limitate tra CROSSWORDS_MIN_ROW e CROSSWORDS_MAX_ROW
+/// # Crossword - Struttura che rappresenta un cruciverba
+/// Questa struttura contiene le dimensioni del cruciverba,
+/// la griglia di celle e le lettere fornite inizialmente.
+/// Le dimensioni sono limitate tra `CROSSWORDS_MIN_ROW`
+/// e `CROSSWORDS_MAX_ROW`.
 #[derive(Debug, Clone, Default)]
 pub struct Crossword {
     rows: usize,
     cols: usize,
     grid: Vec<Vec<CrosswordCell>>,
+    provided_letters: Vec<(u8, char)>, // Numeri e lettere fornite inizialmente
 }
 
 impl fmt::Display for Crossword {
@@ -352,7 +386,7 @@ impl Crossword {
             }
 
             if cells_row.is_empty() {
-                continue; // riga vuota (es. newline finale)
+                continue; // Riga vuota (es: newline finale)
             }
 
             if let Some(cols) = expected_cols {
@@ -381,5 +415,232 @@ impl Crossword {
         self.grid = rows_vec;
 
         Ok(())
+    }
+
+    /// # number_frequencies - Calcola la frequenza dei numeri nel cruciverba
+    ///
+    /// # Returns
+    /// Un `HashMap` che associa ogni numero presente nel cruciverba alla sua frequenza.
+    /// I numeri sono le chiavi e le frequenze sono i valori.
+    #[allow(dead_code)]
+    fn number_frequencies(&self) -> BTreeMap<u8, usize> {
+        let mut freq = BTreeMap::new();
+        for row in &self.grid {
+            for cell in row {
+                if let Some(n) = cell.number {
+                    *freq.entry(n).or_insert(0) += 1;
+                }
+            }
+        }
+
+        freq
+    }
+
+    // fn number_frequencies(&self) -> BTreeMap<u8, usize> {
+    //     self.grid
+    //         .iter()
+    //         .flat_map(|row| row.iter())
+    //         .filter_map(|cell| cell.number)
+    //         .fold(BTreeMap::new(), |mut acc, n| {
+    //             *acc.entry(n).or_insert(0) += 1;
+    //             acc
+    //         })
+    // }
+
+    /// # number_frequencies_percent - Calcola la frequenza dei numeri nel cruciverba in percentuale
+    ///
+    /// # Returns
+    /// Un `Vec` di tuple che associa ogni numero alla sua frequenza e percentuale
+    #[allow(dead_code)]
+    fn number_frequencies_percent(&self) -> Vec<(u8, usize, f64)> {
+        let freq = self.number_frequencies();
+        let total: usize = freq.values().sum();
+        if total == 0 {
+            return Vec::new();
+        }
+        let mut stats: Vec<(u8, usize, f64)> = freq
+            .into_iter()
+            .map(|(n, c)| {
+                let pct = (c as f64 * 100.0) / (total as f64);
+                // Arrotonda a 1 decimale
+                let pct1 = (pct * 10.0).round() / 10.0;
+                (n, c, pct1)
+            })
+            .collect();
+
+        stats.sort_unstable_by(|a, b| b.2.partial_cmp(&a.2).unwrap().then_with(|| a.0.cmp(&b.0)));
+        stats
+    }
+
+    /// # fill_number_with_letter - Riempie il numero con la lettera corrispondente
+    ///
+    /// # Arguments
+    /// * `number` - Il numero chiave.
+    /// * `letter` - La lettera da inserire nel numero.
+    ///
+    /// # Returns
+    /// Un `Result` che indica se l'operazione è riuscita o meno.
+    fn fill_number_with_letter(&mut self, number: u8, letter: char) -> Result<(), Box<dyn Error>> {
+        // data il numero, trova la cella corrispondente e riempi con la lettera
+        for row in &mut self.grid {
+            for cell in row {
+                if let Some(n) = cell.number
+                    && n == number
+                {
+                    // Se la cella ha già una lettera, restituisci errore
+                    cell.letter = Some(letter);
+                }
+            }
+        }
+
+        Ok(())
+    }
+
+    /// # fill_with_provided_letters - Riempi le celle con le lettere fornite
+    /// Operazione che viene fatta inizalmente per fare un primo popolamento dello schema
+    ///
+    /// # Returns
+    /// Un `Result` che indica se l'operazione è riuscita o meno.
+    pub fn fill_with_provided_letters(&mut self) -> Result<(), Box<dyn Error>> {
+        // Evita duplicati se richiamata più volte
+        self.provided_letters.clear();
+
+        // Cerco le lettere e il numero dentro lo schema inizialmente fornite.
+        for row in &self.grid {
+            for cell in row {
+                if let Some(letter) = cell.letter
+                    && let Some(number) = cell.number
+                {
+                    self.provided_letters.push((number, letter));
+                }
+            }
+        }
+
+        // riempio le celle con le lettere fornite
+        let provided = std::mem::take(&mut self.provided_letters);
+
+        for (number, letter) in &provided {
+            self.fill_number_with_letter(*number, *letter)?;
+        }
+
+        self.provided_letters = provided;
+        Ok(())
+    }
+
+    /// # is_block - Verifica se una cella è un vuota (senza lettera e numero)
+    ///
+    /// # Arguments
+    /// * `cell` - Un riferimento alla cella da verificare.
+    ///
+    /// # Returns
+    /// `true` se la cella è vuota (senza lettera e numero), `false` altrimenti.
+    fn is_block(cell: &CrosswordCell) -> bool {
+        cell.letter.is_none() && cell.number.is_none()
+    }
+
+    /// # extract_words - Estrae le parole orizzontali e verticali dal cruciverba
+    /// Questa funzione cerca parole orizzontali e verticali nella griglia del cruciverba.
+    /// Le parole sono definite come sequenze di celle non vuote (senza blocchi)
+    /// con una lunghezza minima di 2 caratteri per le parole orizzontali
+    /// e di 3 caratteri per le parole verticali.
+    ///
+    /// # Returns
+    /// Un `Vec` di `Word` che rappresentano le parole trovate nel cruciverba.
+    /// Ogni `Word` contiene la direzione (orizzontale o verticale)
+    /// e le coordinate delle celle che compongono la parola.
+    pub fn extract_words(&self) -> Vec<Word> {
+        const MIN_WORD_LENGTH: usize = 2;
+
+        let mut words = Vec::with_capacity(self.rows + self.cols); // Pre-allocazione stimata
+
+        if self.rows == 0 || self.cols == 0 {
+            return words;
+        }
+
+        // Orizzontali - versione ottimizzata
+        for r in 0..self.rows {
+            let mut start = 0;
+
+            while start < self.cols {
+                // Trova inizio sequenza non-block
+                while start < self.cols && Self::is_block(&self.grid[r][start]) {
+                    start += 1;
+                }
+
+                if start >= self.cols {
+                    break;
+                }
+
+                // Trova fine sequenza
+                let mut end = start;
+                while end < self.cols && !Self::is_block(&self.grid[r][end]) {
+                    end += 1;
+                }
+
+                let len = end - start;
+                if len >= MIN_WORD_LENGTH {
+                    words.push(Word {
+                        direction: Direction::Horizontal,
+                        cells: (start..end).map(|col| (r, col)).collect(),
+                    });
+                }
+
+                start = end;
+            }
+        }
+
+        // Verticali - versione ottimizzata
+        for c in 0..self.cols {
+            let mut start = 0;
+
+            while start < self.rows {
+                // Trova inizio sequenza non-block
+                while start < self.rows && Self::is_block(&self.grid[start][c]) {
+                    start += 1;
+                }
+
+                if start >= self.rows {
+                    break;
+                }
+
+                // Trova fine sequenza
+                let mut end = start;
+                while end < self.rows && !Self::is_block(&self.grid[end][c]) {
+                    end += 1;
+                }
+
+                let len = end - start;
+                if len >= MIN_WORD_LENGTH {
+                    words.push(Word {
+                        direction: Direction::Vertical,
+                        cells: (start..end).map(|row| (row, c)).collect(),
+                    });
+                }
+
+                start = end;
+            }
+        }
+
+        words
+    }
+
+    /// # debug_print_words - Stampa le parole estratte per il debug
+    /// Questa funzione stampa le parole estratte dal cruciverba per scopi di debug.
+    /// Ogni parola viene stampata con il suo indice, direzione (orizzontale o verticale),
+    /// lunghezza, testo della parola e le coordinate delle celle che la compongono.
+    pub fn debug_print_words(&self) {
+        for (idx, w) in self.extract_words().iter().enumerate() {
+            let dir = match w.direction {
+                Direction::Horizontal => "H",
+                Direction::Vertical => "V",
+            };
+            let txt = w.as_string(&self.grid);
+            println!(
+                "#{idx} {dir} len={} {} cells={:?}",
+                w.cells.len(),
+                txt,
+                w.cells
+            );
+        }
     }
 }

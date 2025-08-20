@@ -47,12 +47,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         info!("Carico schema da {}", file_path);
         // let crossword = Crossword::load_from_file(&file_path, &dictionary).await?;
         crossword.populate_from_file(&file_path).await?;
-        //dbg!(&crossword);
-        println!("{crossword}");
-        return Ok(());
     } else {
         let theme = ColorfulTheme::default();
-
         let rows = ask_dimension("Quante righe", &theme)?;
         let cols = ask_dimension("Quante colonne", &theme)?;
 
@@ -71,8 +67,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // Chiediamo per ogni riga, per ogni colonna di inserire il codice numerico della lettera ed
         // eventualmente una lettera
         crossword.populate_grid()?;
-        dbg!(&crossword);
     }
 
+    println!("{crossword}");
+
+    // calcola frequenza lettere
+    crossword.fill_with_provided_letters()?;
+    println!();
+    println!("{crossword}");
+
+    let _words = crossword.extract_words();
+    crossword.debug_print_words();
     Ok(())
 }
