@@ -178,6 +178,7 @@ pub struct Crossword {
     cols: usize,
     grid: Vec<Vec<CrosswordCell>>,
     provided_letters: Vec<(u8, char)>, // Numeri e lettere fornite inizialmente
+    found_letters: Vec<(u8, char)>,    // Lettere trovate durante la risoluzione
 }
 
 impl fmt::Display for Crossword {
@@ -457,9 +458,8 @@ impl Crossword {
         // Cerco le lettere e il numero dentro lo schema inizialmente fornite.
         for row in &self.grid {
             for cell in row {
-                match (cell.letter, cell.number) {
-                    (Some(letter), Some(number)) => self.provided_letters.push((number, letter)),
-                    _ => {}
+                if let (Some(letter), Some(number)) = (cell.letter, cell.number) {
+                    self.provided_letters.push((number, letter))
                 }
             }
         }
@@ -471,7 +471,8 @@ impl Crossword {
             self.fill_number_with_letter(*number, *letter)?;
         }
 
-        self.provided_letters = provided;
+        self.provided_letters = provided.clone(); // clone di pochissimi elementi
+        self.found_letters = provided;
         Ok(())
     }
 
@@ -835,7 +836,7 @@ impl Crossword {
 
             // Cerca nel dizionario usando il nuovo metodo
             match dictionary
-                .find_matches_with_constraints(&base_pattern, &constraints)
+                .find_matches_with_constraints(base_pattern, constraints)
                 .await
             {
                 Ok(matches) if !matches.is_empty() => {
