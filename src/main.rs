@@ -2,14 +2,16 @@ use dialoguer::Confirm;
 use dialoguer::theme::ColorfulTheme;
 use tracing::info;
 use tracing_subscriber::{EnvFilter, layer::SubscriberExt, util::SubscriberInitExt};
-
 mod constants;
 mod crossword;
 mod dictionary;
-
 use crossword::Crossword;
 use crossword::ask_dimension;
 use dictionary::Dictionary;
+use mimalloc::MiMalloc;
+
+#[global_allocator]
+static GLOBAL: MiMalloc = MiMalloc;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
