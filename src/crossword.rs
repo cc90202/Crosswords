@@ -1,9 +1,9 @@
 use crate::constants::CROSSWORDS_MAX_ROW;
 use crate::constants::CROSSWORDS_MIN_ROW;
+use crate::dictionary::Dictionary;
 use dialoguer::Input;
 use dialoguer::console::Style;
 use dialoguer::theme::ColorfulTheme;
-use std::collections::BTreeMap;
 use std::error::Error;
 use std::fmt;
 use std::str::FromStr;
@@ -248,6 +248,12 @@ impl Crossword {
         Ok(())
     }
 
+    /// # populate_grid - Popola la griglia del cruciverba
+    /// Questa funzione chiede all'utente di inserire i numeri e le lettere per
+    /// ogni cella del cruciverba, creando una griglia di celle.
+    ///
+    /// # Returns
+    /// Un `Result` che indica se l'operazione è riuscita o meno.
     pub fn populate_grid(&mut self) -> Result<(), Box<dyn Error>> {
         // Inizializza la griglia con celle vuote
         self.grid = vec![vec![CrosswordCell::default(); self.cols]; self.rows];
@@ -417,61 +423,6 @@ impl Crossword {
         Ok(())
     }
 
-    /// # number_frequencies - Calcola la frequenza dei numeri nel cruciverba
-    ///
-    /// # Returns
-    /// Un `HashMap` che associa ogni numero presente nel cruciverba alla sua frequenza.
-    /// I numeri sono le chiavi e le frequenze sono i valori.
-    #[allow(dead_code)]
-    fn number_frequencies(&self) -> BTreeMap<u8, usize> {
-        let mut freq = BTreeMap::new();
-        for row in &self.grid {
-            for cell in row {
-                if let Some(n) = cell.number {
-                    *freq.entry(n).or_insert(0) += 1;
-                }
-            }
-        }
-
-        freq
-    }
-
-    // fn number_frequencies(&self) -> BTreeMap<u8, usize> {
-    //     self.grid
-    //         .iter()
-    //         .flat_map(|row| row.iter())
-    //         .filter_map(|cell| cell.number)
-    //         .fold(BTreeMap::new(), |mut acc, n| {
-    //             *acc.entry(n).or_insert(0) += 1;
-    //             acc
-    //         })
-    // }
-
-    /// # number_frequencies_percent - Calcola la frequenza dei numeri nel cruciverba in percentuale
-    ///
-    /// # Returns
-    /// Un `Vec` di tuple che associa ogni numero alla sua frequenza e percentuale
-    #[allow(dead_code)]
-    fn number_frequencies_percent(&self) -> Vec<(u8, usize, f64)> {
-        let freq = self.number_frequencies();
-        let total: usize = freq.values().sum();
-        if total == 0 {
-            return Vec::new();
-        }
-        let mut stats: Vec<(u8, usize, f64)> = freq
-            .into_iter()
-            .map(|(n, c)| {
-                let pct = (c as f64 * 100.0) / (total as f64);
-                // Arrotonda a 1 decimale
-                let pct1 = (pct * 10.0).round() / 10.0;
-                (n, c, pct1)
-            })
-            .collect();
-
-        stats.sort_unstable_by(|a, b| b.2.partial_cmp(&a.2).unwrap().then_with(|| a.0.cmp(&b.0)));
-        stats
-    }
-
     /// # fill_number_with_letter - Riempie il numero con la lettera corrispondente
     ///
     /// # Arguments
@@ -484,11 +435,9 @@ impl Crossword {
         // data il numero, trova la cella corrispondente e riempi con la lettera
         for row in &mut self.grid {
             for cell in row {
-                if let Some(n) = cell.number
-                    && n == number
-                {
-                    // Se la cella ha già una lettera, restituisci errore
-                    cell.letter = Some(letter);
+                match cell.number {
+                    Some(n) if n == number => cell.letter = Some(letter),
+                    _ => {}
                 }
             }
         }
@@ -508,10 +457,9 @@ impl Crossword {
         // Cerco le lettere e il numero dentro lo schema inizialmente fornite.
         for row in &self.grid {
             for cell in row {
-                if let Some(letter) = cell.letter
-                    && let Some(number) = cell.number
-                {
-                    self.provided_letters.push((number, letter));
+                match (cell.letter, cell.number) {
+                    (Some(letter), Some(number)) => self.provided_letters.push((number, letter)),
+                    _ => {}
                 }
             }
         }
@@ -550,74 +498,67 @@ impl Crossword {
     /// e le coordinate delle celle che compongono la parola.
     pub fn extract_words(&self) -> Vec<Word> {
         const MIN_WORD_LENGTH: usize = 2;
-
-        let mut words = Vec::with_capacity(self.rows + self.cols); // Pre-allocazione stimata
+        let mut words = Vec::with_capacity(self.rows + self.cols);
 
         if self.rows == 0 || self.cols == 0 {
             return words;
         }
 
-        // Orizzontali - versione ottimizzata
-        for r in 0..self.rows {
-            let mut start = 0;
-
-            while start < self.cols {
+        // Orizzontali
+        for (r, row) in self.grid.iter().enumerate() {
+            let mut col = 0;
+            while col < self.cols {
                 // Trova inizio sequenza non-block
-                while start < self.cols && Self::is_block(&self.grid[r][start]) {
-                    start += 1;
-                }
+                let start = (col..self.cols)
+                    .find(|&c| !Self::is_block(&row[c]))
+                    .unwrap_or(self.cols);
 
-                if start >= self.cols {
+                if start == self.cols {
                     break;
                 }
 
                 // Trova fine sequenza
-                let mut end = start;
-                while end < self.cols && !Self::is_block(&self.grid[r][end]) {
-                    end += 1;
-                }
+                let end = (start..self.cols)
+                    .find(|&c| Self::is_block(&row[c]))
+                    .unwrap_or(self.cols);
 
                 let len = end - start;
                 if len >= MIN_WORD_LENGTH {
                     words.push(Word {
                         direction: Direction::Horizontal,
-                        cells: (start..end).map(|col| (r, col)).collect(),
+                        cells: (start..end).map(|c| (r, c)).collect(),
                     });
                 }
-
-                start = end;
+                col = end;
             }
         }
 
-        // Verticali - versione ottimizzata
+        // Verticali
         for c in 0..self.cols {
-            let mut start = 0;
-
-            while start < self.rows {
+            let mut row = 0;
+            while row < self.rows {
                 // Trova inizio sequenza non-block
-                while start < self.rows && Self::is_block(&self.grid[start][c]) {
-                    start += 1;
-                }
+                let start = (row..self.rows)
+                    .find(|&r| !Self::is_block(&self.grid[r][c]))
+                    .unwrap_or(self.rows);
 
-                if start >= self.rows {
+                if start == self.rows {
                     break;
                 }
 
                 // Trova fine sequenza
-                let mut end = start;
-                while end < self.rows && !Self::is_block(&self.grid[end][c]) {
-                    end += 1;
-                }
+                let end = (start..self.rows)
+                    .find(|&r| Self::is_block(&self.grid[r][c]))
+                    .unwrap_or(self.rows);
 
                 let len = end - start;
                 if len >= MIN_WORD_LENGTH {
                     words.push(Word {
                         direction: Direction::Vertical,
-                        cells: (start..end).map(|row| (row, c)).collect(),
+                        cells: (start..end).map(|r| (r, c)).collect(),
                     });
                 }
-
-                start = end;
+                row = end;
             }
         }
 
@@ -642,5 +583,286 @@ impl Crossword {
                 w.cells
             );
         }
+    }
+
+    /// # find_words_with_strong_patterns - Trova parole con pattern significativi.
+    ///
+    /// Questa funzione analizza le parole estratte dallo schema e restituisce un sottoinsieme
+    /// di quelle che soddisfano almeno una delle seguenti condizioni:
+    /// 1. Hanno sia una lettera iniziale che una finale (es. "A__E").
+    /// 2. Terminano con un gruppo di almeno due lettere (es. "___MIA").
+    /// 3. Iniziano con un gruppo di lettere più lungo della metà della parola (es. "CONTROPA___").
+    ///
+    /// # Returns
+    /// Un `Vec<Word>` contenente le parole che soddisfano i criteri.
+    pub fn find_words_with_strong_patterns(&self) -> Vec<Word> {
+        self.extract_words()
+            .into_iter()
+            .filter(|word| {
+                let pattern = self.get_word_pattern_as_string(word);
+                let len = pattern.len();
+                if len < 2 {
+                    return false;
+                }
+
+                // Condizione 1: la parola deve avere almeno una cella vuota.
+                // Se non ci sono celle vuote, la parola è già completa e non ci interessa.
+                if !pattern.contains('_') {
+                    return false;
+                }
+
+                // Condizione 2: Inizia e finisce con una lettera.
+                let starts_with_letter = !pattern.starts_with('_');
+                let ends_with_letter = !pattern.ends_with('_');
+                if starts_with_letter && ends_with_letter {
+                    return true;
+                }
+
+                // Condizione 3: Finisce con un gruppo di lettere >= 2.
+                if len >= 2 {
+                    let end_slice = &pattern[len - 2..];
+                    if !end_slice.contains('_') {
+                        return true;
+                    }
+                }
+
+                // Condizione 4: Inizia con un gruppo di lettere > metà lunghezza.
+                let initial_letters_count = pattern.chars().take_while(|&c| c != '_').count();
+                if initial_letters_count > len / 2 {
+                    return true;
+                }
+
+                false
+            })
+            .collect()
+    }
+
+    // In src/crossword.rs
+
+    // In src/crossword.rs, dentro impl Crossword
+
+    /// # filter_words_with_consecutive_numbers - Filtra parole con numeri consecutivi uguali.
+    ///
+    /// Data una lista di parole, restituisce solo quelle che soddisfano entrambe le condizioni:
+    /// 1. Hanno una lunghezza di almeno 4 caratteri.
+    /// 2. Contengono almeno due celle adiacenti con lo stesso numero.
+    ///
+    /// # Arguments
+    /// * `words` - Una slice di `Word` da filtrare.
+    ///
+    /// # Returns
+    /// Un `Vec<Word>` contenente solo le parole che soddisfano i criteri.
+    // Rust
+    pub fn filter_words_with_consecutive_numbers(&self, words: &[Word]) -> Vec<Word> {
+        words
+            .iter()
+            .filter(|word| {
+                word.cells.len() >= 4
+                    && word.cells.windows(2).any(|pair| {
+                        let (r1, c1) = pair[0];
+                        let (r2, c2) = pair[1];
+                        matches!(
+                            (&self.grid[r1][c1].number, &self.grid[r2][c2].number),
+                            (Some(n1), Some(n2)) if n1 == n2
+                        )
+                    })
+            })
+            .cloned()
+            .collect()
+    }
+
+    /// # filter_words_len3_with_2letters_and_1number - Filtra parole di lunghezza 3 con 2 lettere e 1 numero.
+    ///
+    /// Data una lista di parole, restituisce solo quelle che soddisfano le seguenti condizioni:
+    /// 1. Hanno una lunghezza esatta di 3 caratteri.
+    /// 2. Contengono esattamente 2 celle con lettere e 1 cella con un numero.
+    ///
+    /// # Arguments
+    /// * `words` - Una slice di `Word` da filtrare.
+    ///
+    /// # Returns
+    /// Un `Vec<Word>` contenente solo le parole che soddisfano i criteri.
+    // Rust
+    pub fn filter_words_len3_with_2letters_and_1number(&self, words: &[Word]) -> Vec<Word> {
+        words
+            .iter()
+            .filter(|word| {
+                word.cells.len() == 3
+                    && word.cells.iter().map(|&(r, c)| &self.grid[r][c]).fold(
+                        (0, 0),
+                        |(l, n), cell| match (cell.letter, cell.number) {
+                            (Some(_), _) => (l + 1, n),
+                            (None, Some(_)) => (l, n + 1),
+                            _ => (l, n),
+                        },
+                    ) == (2, 1)
+            })
+            .cloned()
+            .collect()
+    }
+
+    /// # get_word_pattern_as_string - Ottiene il pattern di una parola dalla griglia.
+    ///
+    /// Crea una stringa che rappresenta lo stato attuale di una parola, usando
+    /// le lettere presenti nella griglia e '_' per le celle vuote.
+    ///
+    /// # Arguments
+    /// * `word` - Un riferimento alla `Word` di cui generare il pattern.
+    ///
+    /// # Returns
+    /// Una `String` con il pattern della parola (es. "A_PL_").
+    pub fn get_word_pattern_as_string(&self, word: &Word) -> String {
+        word.cells
+            .iter()
+            .map(|&(r, c)| self.grid[r][c].letter.unwrap_or('_'))
+            .collect()
+    }
+
+    /// # get_word_pattern_and_constraints - Crea un pattern Regex e i vincoli di uguaglianza.
+    ///
+    /// Genera una stringa di pattern semplice e una lista di vincoli.
+    /// - Le lettere esistenti vengono inserite direttamente.
+    /// - Le celle vuote diventano un punto (`.`).
+    /// - Per le sequenze di celle adiacenti con lo stesso numero, aggiunge un vincolo
+    ///   che specifica che i caratteri in quelle posizioni devono essere uguali.
+    ///
+    /// # Arguments
+    /// * `word` - La `Word` da cui generare il pattern.
+    ///
+    /// # Returns
+    /// Una tupla `(String, Vec<Vec<usize>>)` dove:
+    /// - La `String` è il pattern regex semplice (es. "C..A").
+    /// - Il `Vec<Vec<usize>>` contiene i gruppi di indici che devono avere lettere uguali.
+    pub fn get_word_pattern_and_constraints(&self, word: &Word) -> (String, Vec<Vec<usize>>) {
+        let mut pattern = String::new();
+        let mut constraints: Vec<Vec<usize>> = Vec::new();
+        let mut i = 0;
+        let cells = &word.cells;
+
+        while i < cells.len() {
+            let (r, c) = cells[i];
+            let cell = &self.grid[r][c];
+
+            if let Some(letter) = cell.letter {
+                pattern.push(letter);
+                i += 1;
+                continue;
+            }
+
+            if let Some(num) = cell.number {
+                let mut j = i + 1;
+                while j < cells.len() {
+                    let (next_r, next_c) = cells[j];
+                    let next_cell = &self.grid[next_r][next_c];
+                    if next_cell.number != Some(num) || next_cell.letter.is_some() {
+                        break;
+                    }
+                    j += 1;
+                }
+
+                let consecutive_count = j - i;
+                if consecutive_count > 1 {
+                    // Trovata una sequenza. Aggiungi '.' al pattern e crea un vincolo.
+                    let mut group_indices = Vec::new();
+                    for k in 0..consecutive_count {
+                        pattern.push('.');
+                        group_indices.push(i + k);
+                    }
+                    constraints.push(group_indices);
+                    i = j; // Salta alla fine della sequenza
+                    continue;
+                }
+            }
+
+            pattern.push('.');
+            i += 1;
+        }
+        (pattern, constraints)
+    }
+
+    /// # find_patterns - Trova pattern di parole nel cruciverba.
+    /// Questa funzione analizza le parole nel cruciverba e cerca
+    /// di trovare pattern significativi, filtrando le parole
+    /// in base a vincoli specifici.
+    ///
+    /// # Arguments
+    /// * `dictionary` - Un riferimento al dizionario da usare per la ricerca delle parole
+    ///
+    /// # Returns
+    /// Un `Vec<String>` contenente le parole che corrispondono ai pattern trovati.
+    /// Le parole sono filtrate in base a vincoli di lunghezza e presenza di numeri consecutivi.
+    pub async fn find_patterns(&self, dictionary: &Dictionary) -> Vec<String> {
+        println!("Inizio ricerca pattern nel cruciverba");
+        let patterns = self.find_words_with_strong_patterns();
+        dbg!(&patterns);
+
+        // Solo per debug
+        for p in &patterns {
+            println!("Pattern: {}", self.get_word_pattern_as_string(p));
+        }
+
+        let filtered_words = self.filter_words_with_consecutive_numbers(&patterns);
+        let filtered_word_2 = self.filter_words_len3_with_2letters_and_1number(&patterns);
+
+        // Join delle due liste filtrate
+        let mut filtered_words = filtered_words;
+        filtered_words.extend(filtered_word_2);
+
+        println!("Filtered words: {:?}", &filtered_words);
+
+        // Solo per debug
+        for p in &filtered_words {
+            println!("Pattern filtrato: {}", self.get_word_pattern_as_string(p));
+        }
+
+        let mut patterns = vec![];
+
+        for word in &filtered_words {
+            let display_pattern = self.get_word_pattern_as_string(word);
+
+            // Genera il pattern e i vincoli di uguaglianza
+            let (base_pattern, constraints) = self.get_word_pattern_and_constraints(word);
+
+            patterns.push((base_pattern, constraints, display_pattern));
+        }
+
+        let mut matching_words = vec![];
+        for (base_pattern, constraints, display_pattern) in &patterns {
+            println!(
+                "Pattern: {} -> Regex: {}, Vincoli: {:?}",
+                &display_pattern, &base_pattern, &constraints
+            );
+
+            // Cerca nel dizionario usando il nuovo metodo
+            match dictionary
+                .find_matches_with_constraints(&base_pattern, &constraints)
+                .await
+            {
+                Ok(matches) if !matches.is_empty() => {
+                    println!(" -> Corrispondenze trovate: {:?}", matches);
+                    matching_words.push(matches);
+                }
+                Ok(_) => {
+                    // Nessuna corrispondenza trovata
+                }
+                Err(e) => {
+                    eprintln!(" -> Errore nella ricerca con vincoli: {}", e);
+                }
+            }
+        }
+
+        // cerca le parole più corte in matching_words
+        let min_len = matching_words
+            .iter()
+            .flat_map(|matches| matches.iter().map(|word| word.len()))
+            .min()
+            .unwrap_or(0);
+
+        let shortest_words: Vec<String> = matching_words
+            .iter()
+            .flat_map(|matches| matches.iter().filter(|word| word.len() == min_len).cloned())
+            .collect();
+
+        shortest_words
     }
 }
