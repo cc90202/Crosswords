@@ -73,21 +73,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     println!("{crossword}");
 
-    // Riempie con le prime lettere fornite
-    crossword.fill_with_provided_letters()?;
-    println!();
-    println!("{crossword}");
-
-    let _words = crossword.extract_words();
-    crossword.debug_print_words();
-
-    let pattern = crossword.find_words_with_strong_patterns();
-    for p in &pattern {
-        println!("Pattern: {}", crossword.get_word_pattern_as_string(p));
-    }
-
-    let shortest = crossword.find_patterns(&dictionary).await;
-    dbg!(shortest);
+    crossword.solve(&dictionary).await?;
 
     Ok(())
 }

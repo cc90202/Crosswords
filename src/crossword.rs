@@ -446,12 +446,40 @@ impl Crossword {
         Ok(())
     }
 
+    /// # get_cells_from_word - Ottiene le celle associate a una parola
+    /// Questa funzione prende una `Word` e restituisce
+    /// un `Vec` di riferimenti alle celle
+    ///
+    /// # Arguments
+    /// * `word` - Un riferimento alla `Word` di cui ottenere le celle.
+    ///
+    /// # Returns
+    /// Un `Vec` di riferimenti a `CrosswordCell` che rappresentano le celle della parola.
+    fn get_cells_from_word(&self, word: &Word) -> Vec<&CrosswordCell> {
+        word.cells.iter().map(|&(r, c)| &self.grid[r][c]).collect()
+    }
+
+    /// # missing_letters_in_found - Trova le lettere mancanti in una parola rispetto a quelle già trovate
+    /// Questa funzione prende una parola e restituisce
+    /// un `Vec` di caratteri che rappresentano
+    /// le lettere mancanti rispetto a quelle già trovate.
+    ///
+    /// # Arguments
+    /// * `word` - Una stringa che rappresenta la parola da analizzare.
+    ///
+    /// # Returns
+    /// Un `Vec<char>` contenente le lettere mancanti
+    fn missing_letters_in_found(&self, word: &str) -> Vec<char> {
+        let found: Vec<char> = self.found_letters.iter().map(|&(_, c)| c).collect();
+        word.chars().filter(|c| !found.contains(c)).collect()
+    }
+
     /// # fill_with_provided_letters - Riempi le celle con le lettere fornite
     /// Operazione che viene fatta inizialmente per fare un primo popolamento dello schema
     ///
     /// # Returns
     /// Un `Result` che indica se l'operazione è riuscita o meno.
-    pub fn fill_with_provided_letters(&mut self) -> Result<(), Box<dyn Error>> {
+    fn fill_with_provided_letters(&mut self) -> Result<(), Box<dyn Error>> {
         // Evita duplicati se richiamata più volte
         self.provided_letters.clear();
 
@@ -497,7 +525,7 @@ impl Crossword {
     /// Un `Vec` di `Word` che rappresentano le parole trovate nel cruciverba.
     /// Ogni `Word` contiene la direzione (orizzontale o verticale)
     /// e le coordinate delle celle che compongono la parola.
-    pub fn extract_words(&self) -> Vec<Word> {
+    fn extract_words(&self) -> Vec<Word> {
         const MIN_WORD_LENGTH: usize = 2;
         let mut words = Vec::with_capacity(self.rows + self.cols);
 
@@ -570,8 +598,11 @@ impl Crossword {
     /// Questa funzione stampa le parole estratte dal cruciverba per scopi di debug.
     /// Ogni parola viene stampata con il suo indice, direzione (orizzontale o verticale),
     /// lunghezza, testo della parola e le coordinate delle celle che la compongono.
-    pub fn debug_print_words(&self) {
-        for (idx, w) in self.extract_words().iter().enumerate() {
+    ///
+    /// # Arguments
+    /// * `words` - Un slice di `Word` da stampare.
+    fn debug_print_words(&self, words: &[Word]) {
+        for (idx, w) in words.iter().enumerate() {
             let dir = match w.direction {
                 Direction::Horizontal => "H",
                 Direction::Vertical => "V",
@@ -596,7 +627,7 @@ impl Crossword {
     ///
     /// # Returns
     /// Un `Vec<Word>` contenente le parole che soddisfano i criteri.
-    pub fn find_words_with_strong_patterns(&self) -> Vec<Word> {
+    fn find_words_with_strong_patterns(&self) -> Vec<Word> {
         self.extract_words()
             .into_iter()
             .filter(|word| {
@@ -654,7 +685,7 @@ impl Crossword {
     /// # Returns
     /// Un `Vec<Word>` contenente solo le parole che soddisfano i criteri.
     // Rust
-    pub fn filter_words_with_consecutive_numbers(&self, words: &[Word]) -> Vec<Word> {
+    fn filter_words_with_consecutive_numbers(&self, words: &[Word]) -> Vec<Word> {
         words
             .iter()
             .filter(|word| {
@@ -684,7 +715,7 @@ impl Crossword {
     /// # Returns
     /// Un `Vec<Word>` contenente solo le parole che soddisfano i criteri.
     // Rust
-    pub fn filter_words_len3_with_2letters_and_1number(&self, words: &[Word]) -> Vec<Word> {
+    fn filter_words_len3_with_2letters_and_1number(&self, words: &[Word]) -> Vec<Word> {
         words
             .iter()
             .filter(|word| {
@@ -712,7 +743,7 @@ impl Crossword {
     ///
     /// # Returns
     /// Una `String` con il pattern della parola (es. "A_PL_").
-    pub fn get_word_pattern_as_string(&self, word: &Word) -> String {
+    fn get_word_pattern_as_string(&self, word: &Word) -> String {
         word.cells
             .iter()
             .map(|&(r, c)| self.grid[r][c].letter.unwrap_or('_'))
@@ -734,7 +765,7 @@ impl Crossword {
     /// Una tupla `(String, Vec<Vec<usize>>)` dove:
     /// - La `String` è il pattern regex semplice (es. "C..A").
     /// - Il `Vec<Vec<usize>>` contiene i gruppi di indici che devono avere lettere uguali.
-    pub fn get_word_pattern_and_constraints(&self, word: &Word) -> (String, Vec<Vec<usize>>) {
+    fn get_word_pattern_and_constraints(&self, word: &Word) -> (String, Vec<Vec<usize>>) {
         let mut pattern = String::new();
         let mut constraints: Vec<Vec<usize>> = Vec::new();
         let mut i = 0;
@@ -792,7 +823,7 @@ impl Crossword {
     /// # Returns
     /// Un `Vec<String>` contenente le parole che corrispondono ai pattern trovati.
     /// Le parole sono filtrate in base a vincoli di lunghezza e presenza di numeri consecutivi.
-    pub async fn find_patterns(&self, dictionary: &Dictionary) -> Vec<String> {
+    async fn find_patterns(&self, dictionary: &Dictionary) -> Vec<String> {
         println!("Inizio ricerca pattern nel cruciverba");
         let patterns = self.find_words_with_strong_patterns();
         dbg!(&patterns);
@@ -865,5 +896,84 @@ impl Crossword {
             .collect();
 
         shortest_words
+    }
+
+    pub async fn solve(&mut self, dictionary: &Dictionary) -> Result<(), Box<dyn Error>> {
+        // Riempie con le prime lettere fornite
+        self.fill_with_provided_letters()?;
+        println!();
+        println!("{self}");
+
+        let words = self.extract_words();
+        self.debug_print_words(&words);
+
+        let pattern = self.find_words_with_strong_patterns();
+        for p in &pattern {
+            println!("Pattern: {}", self.get_word_pattern_as_string(p));
+        }
+
+        let shortest = self.find_patterns(&dictionary).await;
+        dbg!(shortest);
+
+        //
+
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_get_cells_from_word() {
+        // Crea una griglia 2x2 con lettere e numeri
+        let grid = vec![
+            vec![
+                CrosswordCell::new(Some('A'), Some(1)),
+                CrosswordCell::new(Some('B'), Some(2)),
+            ],
+            vec![
+                CrosswordCell::new(Some('C'), Some(3)),
+                CrosswordCell::new(None, None),
+            ],
+        ];
+
+        let crossword = Crossword {
+            rows: 2,
+            cols: 2,
+            grid: grid.clone(),
+            provided_letters: vec![],
+            found_letters: vec![],
+        };
+
+        // Definisci una parola che prende (0,0), (0,1), (1,0)
+        let word = Word {
+            direction: Direction::Horizontal,
+            cells: vec![(0, 0), (0, 1), (1, 0)],
+        };
+
+        let cells = crossword.get_cells_from_word(&word);
+
+        assert_eq!(cells.len(), 3);
+        assert_eq!(cells[0].letter, Some('A'));
+        assert_eq!(cells[1].letter, Some('B'));
+        assert_eq!(cells[2].letter, Some('C'));
+    }
+
+    #[test]
+    fn test_missing_letters_in_found() {
+        let crossword = Crossword {
+            rows: 2,
+            cols: 2,
+            grid: vec![],
+            provided_letters: vec![],
+            found_letters: vec![(1, 'A'), (2, 'C')],
+        };
+
+        let word = "ABC";
+        let missing = crossword.missing_letters_in_found(word);
+
+        assert_eq!(missing, vec!['B']);
     }
 }
