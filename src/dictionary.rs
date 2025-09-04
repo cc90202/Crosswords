@@ -1,5 +1,6 @@
 use crate::rules::Rule;
 use crate::rules::Rules;
+use crate::rules::WordView;
 use im::hashmap;
 use rayon::prelude::*;
 use std::collections::HashSet;
@@ -39,7 +40,7 @@ impl Dictionary {
         Ok(())
     }
 
-    /// # count - Ritorna le parole caricate nel dizionario
+    /// Ritorna le parole caricate nel dizionario
     ///
     /// # Returns
     /// Il numero di parole nel dizionario.
@@ -67,9 +68,8 @@ impl Dictionary {
             .iter() // L'iteratore produce &String
             // 1. Primo filtro per lunghezza
             .filter(|w| w.len() == constraint.len())
-            // 2. Secondo filtro per pattern. `w` è &String, che viene convertito in &str
-            //    automaticamente quando passato a `check_pattern` che si aspetta &str.
-            .filter(|w| self.check_pattern(w, &rules))
+            // 2. Secondo filtro per pattern. `w` viene convertito in &str
+            .filter(|w| self.check_pattern_fast(w, &rules, constraint.chars().count()))
             // 3. Converti gli &String rimanenti in &str
             .map(String::as_str)
             // 4. Raccogli il risultato finale
@@ -78,18 +78,21 @@ impl Dictionary {
         Ok(found_words)
     }
 
-    /// Variante parallela con Rayon di find_words_with_constraints.
+    /// Variante parallela con Rayon di find_words_with_constraints (Unicode-safe).
     pub fn find_words_with_constraints_par(
         &self,
         constraint: &str,
-    ) -> Result<Vec<&str>, Box<dyn Error>> {
+    ) -> Result<Vec<&str>, Box<dyn std::error::Error>> {
         let mut rules = Rules { rules: hashmap![] };
         rules.create_rules_from_mask(constraint)?;
+        // Lunghezza della maschera in caratteri (non in byte)
+        let constraint_len = constraint.chars().count();
 
-        let res: Vec<&str> = (&*self.words)
+        let res: Vec<&str> = self
+            .words
             .par_iter()
-            .filter(|w| w.len() == constraint.len())
-            .filter(|w| self.check_pattern(w, &rules))
+            // Niente filtro su w.len(); controlliamo tutto dentro al check
+            .filter(|w| self.check_pattern_fast(w, &rules, constraint_len))
             .map(|w| w.as_str())
             .collect();
 
@@ -139,15 +142,65 @@ impl Dictionary {
                 }
             };
 
-            // Se UNA SOLA regola non è soddisfatta, la parola non è valida.
-            // Esci subito e restituisci `false`.
             if !rule_is_satisfied {
                 return false;
             }
         }
 
-        // Se il ciclo è terminato, significa che TUTTE le regole sono state soddisfatte.
-        // La parola è valida.
+        true
+    }
+
+    /// Controllo veloce del pattern usando WordView (niente chars().nth()).
+    /// constraint_len è la lunghezza della maschera in caratteri (non in byte).
+    fn check_pattern_fast(&self, word: &str, rules: &Rules, constraint_len: usize) -> bool {
+        let view = WordView::from(word);
+
+        // Controllo lunghezza in caratteri (coerente con la maschera)
+        if view.len() != constraint_len {
+            return false;
+        }
+
+        for (digit, values) in &rules.rules {
+            match values {
+                // Vincolo di unicità: conta quante volte compare il carattere nella parola
+                Rule::Diversity(pos) => {
+                    let p = *pos as usize;
+                    let target = match view.char_at(p) {
+                        Some(c) => c,
+                        None => return false,
+                    };
+                    // O(n) con accesso O(1) per indice; niente nth() ripetuti
+                    let mut count = 0;
+                    
+                    for i in 0..view.len() {
+                        if view.char_at(i) == Some(target) {
+                            count += 1;
+                            if count > 1 {
+                                break;
+                            }
+                        }
+                    }
+                    if count != 1 {
+                        return false;
+                    }
+                }
+                // Vincolo di uguaglianza: tutte le posizioni devono essere uguali al riferimento
+                Rule::Equality(indices) => {
+                    let ref_idx = (*digit as usize).saturating_sub(1);
+                    let reference = match view.char_at(ref_idx) {
+                        Some(c) => c,
+                        None => return false,
+                    };
+                    for &idx in indices {
+                        let i = idx as usize;
+                        if view.char_at(i) != Some(reference) {
+                            return false;
+                        }
+                    }
+                }
+            }
+        }
+
         true
     }
 
