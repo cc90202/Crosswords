@@ -58,7 +58,7 @@ impl Word {
     /// in base all'ordine di apparizione: 1° distinto → 'A', 2° → 'B', ecc.
     ///
     /// Esempio: [100, 101, 20, 100] -> "ABCA"
-    fn normalize_sequence_letters(&self, numbers: &[i32]) -> String {
+    pub fn normalize_sequence_letters(&self, numbers: &[i32]) -> String {
         use std::collections::HashMap;
         let mut mapping: HashMap<i32, char> = HashMap::new();
         let mut out = String::with_capacity(numbers.len());
