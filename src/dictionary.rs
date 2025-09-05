@@ -1,6 +1,7 @@
 use crate::rules::Rule;
 use crate::rules::Rules;
-use crate::rules::WordView;
+use crate::word::WordView;
+
 use im::hashmap;
 use rayon::prelude::*;
 use std::collections::HashSet;

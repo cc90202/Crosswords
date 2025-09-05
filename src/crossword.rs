@@ -1,6 +1,9 @@
 use crate::constants::CROSSWORDS_MAX_ROW;
 use crate::constants::CROSSWORDS_MIN_ROW;
 use crate::dictionary::Dictionary;
+use crate::word::Direction;
+use crate::word::Word;
+
 use dialoguer::Input;
 use dialoguer::console::Style;
 use dialoguer::theme::ColorfulTheme;
@@ -12,121 +15,11 @@ use std::str::FromStr;
 use tokio::fs::read_to_string;
 use tracing::info;
 
-/// Enum per rappresentare la direzione di una parola nel cruciverba
-#[derive(Debug, Clone, Copy)]
-enum Direction {
-    Horizontal,
-    Vertical,
-}
-
-/// # Word - Struttura che rappresenta una parola nel cruciverba
-#[derive(Debug, Clone)]
-pub struct Word {
-    direction: Direction,
-    // Coordinate delle celle (row, col) nell'ordine della parola
-    cells: Vec<(usize, usize)>,
-}
-
-impl Word {
-    /// Converte le celle della parola in una stringa
-    ///
-    /// # Arguments
-    /// * `grid` - La griglia del cruciverba, usata per ottenere
-    ///   le lettere delle celle.
-    ///
-    /// # Returns
-    /// Una stringa che rappresenta la parola, con le lettere delle celle
-    pub fn as_string(&self, grid: &[Vec<CrosswordCell>]) -> String {
-        self.cells
-            .iter()
-            .map(|&(r, c)| grid[r][c].letter.unwrap_or('_'))
-            .collect()
-    }
-
-    /// Converte i numeri delle celle della parola in una stringa che è la maschera
-    /// che serve per le ricerche nel dizionario.
-    /// Es. "10-21-3-10" -> "ABCA"
-    ///
-    /// # Arguments
-    /// * `grid` - La griglia del cruciverba, usata per ottenere
-    ///   i numeri delle celle.
-    ///
-    /// # Returns
-    /// Una stringa che rappresenta la maschera della parola, con i numeri delle celle
-    pub fn as_mask(&self, grid: &[Vec<CrosswordCell>]) -> String {
-        let numbers: Vec<i32> = self
-            .cells
-            .iter()
-            .map(|&(r, c)| grid[r][c].number.unwrap_or(0) as i32)
-            .collect();
-
-        self.normalize_sequence_letters(&numbers)
-    }
-
-    /// Trasforma una sequenza di numeri in una sequenza normalizzata che parte da A.
-    ///
-    /// Ad ogni numero unico nella sequenza di input viene assegnato un numero progressivo
-    /// in base all'ordine di apparizione.
-    ///
-    /// # Esempio
-    /// `[100, 101, 20, 100]` -> `[A, B, C, A]`
-    ///
-    /// # Arguments
-    /// * `numbers` - La sequenza di numeri da normalizzare.
-    ///
-    /// # Returns
-    /// * `Vec<char>` - La sequenza normalizzata.
-    fn normalize_sequence(&self, numbers: &[i32]) -> Vec<i32> {
-        let mut mapping: HashMap<i32, i32> = HashMap::new();
-        let mut result: Vec<i32> = Vec::new();
-
-        for &number in numbers {
-            // 1. Calcola il prossimo ID *prima* di prendere in prestito la mappa.
-            //    Questo valore verrà usato solo se la chiave è nuova.
-            let next_id = (mapping.len() + 1) as i32;
-
-            // 2. Usa `or_insert`. Se la chiave `number` non esiste, inserisce `next_id`.
-            //    Altrimenti, restituisce il valore esistente.
-            //    `id` è un riferimento al valore nella mappa (&mut i32).
-            let id = mapping.entry(number).or_insert(next_id);
-
-            // 3. Aggiungi il valore (dereferenziato) al risultato.
-            result.push(*id);
-        }
-
-        result
-    }
-
-    /// Trasforma una sequenza di numeri in una sequenza normalizzata che parte da 'A'.
-    ///
-    /// Ad ogni numero unico nella sequenza di input viene assegnata una lettera progressiva
-    /// in base all'ordine di apparizione: 1° distinto → 'A', 2° → 'B', ecc.
-    ///
-    /// Esempio: [100, 101, 20, 100] -> "ABCA"
-    fn normalize_sequence_letters(&self, numbers: &[i32]) -> String {
-        use std::collections::HashMap;
-        let mut mapping: HashMap<i32, char> = HashMap::new();
-        let mut out = String::with_capacity(numbers.len());
-
-        for &number in numbers {
-            // Calcola la lettera di default PRIMA di entrare in entry(...)
-            let idx = mapping.len(); // 0 -> 'A', 1 -> 'B', ...
-            debug_assert!(idx < 26, "Più di 26 simboli distinti nella parola");
-            let default_ch = char::from_u32('A' as u32 + idx as u32).unwrap_or('?');
-
-            let ch = *mapping.entry(number).or_insert(default_ch);
-            out.push(ch);
-        }
-
-        out
-    }
-}
-
 /// # CrosswordCell - Struttura che rappresenta una cella del cruciverba
 #[derive(Debug, Clone, Default)]
 pub struct CrosswordCell {
-    letter: Option<char>, // La lettera inserita, se presente
-    number: Option<u8>,   // Il numero della cella, se presente, potrebbe esser vuota
+    pub letter: Option<char>, // La lettera inserita, se presente
+    pub number: Option<u8>,   // Il numero della cella, se presente, potrebbe esser vuota
 }
 
 impl CrosswordCell {

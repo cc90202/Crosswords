@@ -57,37 +57,3 @@ impl Rules {
         Ok(())
     }
 }
-
-/// Vista indicizzabile di una parola:
-/// - Bytes per ASCII (velocissima, O(1))
-/// - Vec<char> per Unicode (O(1) dopo la costruzione una tantum)
-pub enum WordView<'a> {
-    Bytes(&'a [u8]),
-    Chars(Vec<char>),
-}
-
-impl<'a> WordView<'a> {
-    pub fn from(word: &'a str) -> Self {
-        if word.is_ascii() {
-            WordView::Bytes(word.as_bytes())
-        } else {
-            WordView::Chars(word.chars().collect())
-        }
-    }
-
-    #[inline]
-    pub fn len(&self) -> usize {
-        match self {
-            WordView::Bytes(b) => b.len(),
-            WordView::Chars(v) => v.len(),
-        }
-    }
-
-    #[inline]
-    pub fn char_at(&self, idx: usize) -> Option<char> {
-        match self {
-            WordView::Bytes(b) => b.get(idx).map(|&u| u as char), // sicuro perché ASCII
-            WordView::Chars(v) => v.get(idx).copied(),
-        }
-    }
-}

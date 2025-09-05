@@ -9,8 +9,10 @@ pub mod constants;
 pub mod crossword;
 pub mod dictionary;
 pub mod rules;
+pub mod word;
 
 // Re-export utili per un accesso più comodo nei benchmark e nei client.
 pub use crossword::Crossword;
 pub use dictionary::Dictionary;
 pub use rules::{Rule, Rules};
+pub use word::Word;

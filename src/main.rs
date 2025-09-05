@@ -6,6 +6,7 @@ mod constants;
 mod crossword;
 mod dictionary;
 mod rules;
+mod word;
 use crossword::Crossword;
 use crossword::ask_dimension;
 use dictionary::Dictionary;
