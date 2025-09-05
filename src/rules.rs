@@ -13,11 +13,11 @@ pub enum Rule {
 /// Struttura che contiene le regole di vincolo per le ricerche delle parole.
 #[derive(Debug, Clone)]
 pub struct Rules {
-    pub rules: HashMap<u32, Rule>,
+    pub rules: HashMap<char, Rule>,
 }
 
 impl Rules {
-    /// Data una maschera es("12313"), crea le regole per
+    /// Data una maschera, ad esempio("ABCAB"), crea le regole per
     /// filtrare le parole nella ricerca.
     ///
     /// # Arguments
@@ -27,30 +27,30 @@ impl Rules {
     /// Ok oppure Error
     pub fn create_rules_from_mask(&mut self, mask: &str) -> Result<(), Box<dyn Error>> {
         // Dato una mask con numeri, creare l'hashmap delle regole.
-        // La mask deve essere nel formato: "123341789" come esempio.
+        // La mask deve essere nel formato: "ABCAB" come esempio.
         for (idx, c) in mask.chars().enumerate() {
-            if let Some(digit) = c.to_digit(10) {
-                if !self.rules.contains_key(&digit) {
-                    self.rules.insert(digit, Rule::Diversity(idx as u32));
-                } else {
-                    self.rules
-                        .entry(digit)
-                        .and_modify(|rule| {
-                            if let Rule::Equality(indices) = rule {
-                                // Se la regola è già di tipo Equality, aggiunge l'indice.
-                                indices.push(idx as u32);
-                            } else {
-                                // Altrimenti, sovrascrive la regola esistente con una nuova.
-                                *rule = Rule::Equality(vec![idx as u32]);
-                            }
-                        })
-                        .or_insert_with(|| {
-                            // Se non esiste alcuna regola per `digit`, ne crea una nuova.
-                            Rule::Equality(vec![idx as u32])
-                        });
-                }
+            let key = if c.is_ascii_alphabetic() {
+                c.to_ascii_uppercase()
             } else {
                 Err("Errore nella maschera")?
+            };
+
+            if !self.rules.contains_key(&key) {
+                // Prima occorrenza: Diversity
+                self.rules.insert(key, Rule::Diversity(idx as u32));
+            } else {
+                self.rules.entry(key).and_modify(|rule| {
+                    match rule {
+                        Rule::Diversity(first_idx) => {
+                            // Seconda occorrenza: trasforma in Equality con entrambe le posizioni
+                            *rule = Rule::Equality(vec![*first_idx, idx as u32]);
+                        }
+                        Rule::Equality(indices) => {
+                            // Ulteriori occorrenze: aggiungi solo la nuova posizione
+                            indices.push(idx as u32);
+                        }
+                    }
+                });
             }
         }
         // dbg!(&self.rules);

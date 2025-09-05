@@ -49,7 +49,7 @@ impl Dictionary {
     }
 
     /// Cerca una parola nel dizionario con i vincoli specificati.
-    /// I vincoli sono rappresentati da, es, "1231334".
+    /// I vincoli sono rappresentati da machere come "ABCA".
     ///
     /// # Arguments
     /// * `constraint` - La stringa di vincoli da utilizzare per la ricerca.
@@ -60,7 +60,7 @@ impl Dictionary {
         &self,
         constraint: &str,
     ) -> Result<Vec<&str>, Box<dyn Error>> {
-        let mut rules = Rules { rules: hashmap![] }; // Assumo che `hashmap!` sia disponibile
+        let mut rules = Rules { rules: hashmap![] };
         rules.create_rules_from_mask(constraint)?;
 
         let found_words: Vec<&str> = self
@@ -100,58 +100,19 @@ impl Dictionary {
     }
 
     /// Verifica se una parola soddisfa i criteri di un pattern.
-    /// Es: "pippo" produce una mask di constraints = "12113"
-    /// e rules è {1->Equality(2,3), 2->Diversity, 3->Diversity}
+    /// Es: "pippo" produce una mask di constraints = "ABAAC"
+    /// e rules è {A->Equality(0,2,3), B->Diversity(1), C->Diversity(4)}
     /// Quindi si controlla che la lettera[index-1] rispetti le regole.
-    fn check_pattern(&self, word: &str, rules: &Rules) -> bool {
-        // Itera su tutte le regole.
-        //println!("Checking pattern for word: {}", word);
-        for (index, values) in &rules.rules {
-            //println!("Checking rule at index {}", index);
-            // Per ogni regola, verifica se la parola la soddisfa.
-            let rule_is_satisfied = match values {
-                Rule::Diversity(position) => {
-                    // La logica per la diversità rimane la stessa.
-                    word.chars()
-                        .nth(*position as usize)
-                        .is_some_and(|target_char| {
-                            word.chars().filter(|&c| c == target_char).count() == 1
-                            //println!("Diversity for character '{}': {}", target_char, c);
-                        })
-                }
-                Rule::Equality(position) => {
-                    // Prendi il carattere di riferimento.
-                    let reference_char = word.chars().nth(*index as usize - 1);
-
-                    // Se il carattere di riferimento non esiste (la parola è troppo corta), la regola fallisce.
-                    if reference_char.is_none() {
-                        // println!("Equality: Reference character not found");
-                        false
-                    } else {
-                        // Controlla che TUTTI i caratteri nelle posizioni specificate siano
-                        // uguali al carattere di riferimento. `all()` è perfetto per questo.
-                        position.iter().all(|idx| {
-                            //println!(
-                            //    "Equality: Checking character at position {}: {}",
-                            //idx,
-                            //word.chars().nth(*idx as usize).unwrap()
-                            //);
-                            word.chars().nth(*idx as usize) == reference_char
-                        })
-                    }
-                }
-            };
-
-            if !rule_is_satisfied {
-                return false;
-            }
-        }
-
-        true
-    }
-
     /// Controllo veloce del pattern usando WordView (niente chars().nth()).
     /// constraint_len è la lunghezza della maschera in caratteri (non in byte).
+    ///
+    /// # Args
+    /// * `word` - La parola da controllare.
+    /// * `rules` - Le regole da applicare.
+    /// * `constraint_len` - La lunghezza della maschera in caratteri.
+    ///
+    /// # Returns
+    /// * `bool` - True se la parola soddisfa i criteri, False altrimenti.
     fn check_pattern_fast(&self, word: &str, rules: &Rules, constraint_len: usize) -> bool {
         let view = WordView::from(word);
 
@@ -169,9 +130,10 @@ impl Dictionary {
                         Some(c) => c,
                         None => return false,
                     };
+
                     // O(n) con accesso O(1) per indice; niente nth() ripetuti
                     let mut count = 0;
-                    
+
                     for i in 0..view.len() {
                         if view.char_at(i) == Some(target) {
                             count += 1;
@@ -185,13 +147,18 @@ impl Dictionary {
                     }
                 }
                 // Vincolo di uguaglianza: tutte le posizioni devono essere uguali al riferimento
-                Rule::Equality(indices) => {
-                    let ref_idx = (*digit as usize).saturating_sub(1);
-                    let reference = match view.char_at(ref_idx) {
+                Rule::Equality(indexes) => {
+                    // Prendi la lettera di riferimento dalla prima posizione del gruppo
+                    if indexes.is_empty() {
+                        return false;
+                    }
+                    let first_idx = indexes[0] as usize;
+                    let reference = match view.char_at(first_idx) {
                         Some(c) => c,
                         None => return false,
                     };
-                    for &idx in indices {
+                    // Tutte le posizioni devono avere la stessa lettera
+                    for &idx in indexes.iter().skip(1) {
                         let i = idx as usize;
                         if view.char_at(i) != Some(reference) {
                             return false;
@@ -204,7 +171,7 @@ impl Dictionary {
         true
     }
 
-    /// # contains - Verifica se una parola esiste nel dizionario.
+    /// Verifica se una parola esiste nel dizionario.
     ///
     /// La ricerca è case-insensitive.
     ///
@@ -232,14 +199,14 @@ mod tests {
         let mut rules = Rules {
             rules: HashMap::new(),
         };
-        // Maschera: "12313"
-        let mask = "123133";
+
+        let mask = "ABCACC";
         rules.create_rules_from_mask(mask).unwrap();
 
         // Controlla che le regole siano state create correttamente
-        assert_eq!(rules.rules.get(&1), Some(&Rule::Equality(vec![3])));
-        assert_eq!(rules.rules.get(&2), Some(&Rule::Diversity(1)));
-        assert_eq!(rules.rules.get(&3), Some(&Rule::Equality(vec![4, 5])));
+        assert_eq!(rules.rules.get(&'A'), Some(&Rule::Equality(vec![0, 3])));
+        assert_eq!(rules.rules.get(&'B'), Some(&Rule::Diversity(1)));
+        assert_eq!(rules.rules.get(&'C'), Some(&Rule::Equality(vec![2, 4, 5])));
     }
 
     #[test]
@@ -247,7 +214,7 @@ mod tests {
         let mut rules = Rules {
             rules: HashMap::new(),
         };
-        let mask = "12a34"; // 'a' non è valido
+        let mask = "AB2CA"; // 'a' non è valido
         let result = rules.create_rules_from_mask(mask);
         assert!(result.is_err());
     }
@@ -262,7 +229,7 @@ mod tests {
             .expect("Failed to load dictionary");
 
         // Maschera di constraints
-        let constraints = "1231334";
+        let constraints = "ABCACCD";
 
         let mut matches = dictionary.find_words_with_constraints(constraints).unwrap();
 
@@ -286,7 +253,8 @@ mod tests {
 
         // Test Case 1: Maschera con una sola regola di uguaglianza implicita
         // La funzione `check_pattern` esaminerà la regola per il '2' e si fermerà.
-        let constraints1 = "1231334";
+        let constraints1 = "ABCACCD";
+
         let mut matches1 = dictionary
             .find_words_with_constraints(constraints1)
             .unwrap();

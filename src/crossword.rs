@@ -10,7 +10,7 @@ use std::error::Error;
 use std::fmt;
 use std::str::FromStr;
 use tokio::fs::read_to_string;
-use tracing::{error, info};
+use tracing::info;
 
 /// Enum per rappresentare la direzione di una parola nel cruciverba
 #[derive(Debug, Clone, Copy)]
@@ -45,6 +45,7 @@ impl Word {
 
     /// Converte i numeri delle celle della parola in una stringa che è la maschera
     /// che serve per le ricerche nel dizionario.
+    /// Es. "10-21-3-10" -> "ABCA"
     ///
     /// # Arguments
     /// * `grid` - La griglia del cruciverba, usata per ottenere
@@ -59,23 +60,22 @@ impl Word {
             .map(|&(r, c)| grid[r][c].number.unwrap_or(0) as i32)
             .collect();
 
-        let normalized = self.normalize_sequence(&numbers);
-        normalized.iter().map(|&n| n.to_string()).collect()
+        self.normalize_sequence_letters(&numbers)
     }
 
-    /// Trasforma una sequenza di numeri in una sequenza normalizzata che parte da 1.
+    /// Trasforma una sequenza di numeri in una sequenza normalizzata che parte da A.
     ///
     /// Ad ogni numero unico nella sequenza di input viene assegnato un numero progressivo
     /// in base all'ordine di apparizione.
     ///
     /// # Esempio
-    /// `[100, 101, 20, 100]` -> `[1, 2, 3, 1]`
+    /// `[100, 101, 20, 100]` -> `[A, B, C, A]`
     ///
     /// # Arguments
     /// * `numbers` - La sequenza di numeri da normalizzare.
     ///
     /// # Returns
-    /// * `Vec<i32>` - La sequenza normalizzata.
+    /// * `Vec<char>` - La sequenza normalizzata.
     fn normalize_sequence(&self, numbers: &[i32]) -> Vec<i32> {
         let mut mapping: HashMap<i32, i32> = HashMap::new();
         let mut result: Vec<i32> = Vec::new();
@@ -95,6 +95,30 @@ impl Word {
         }
 
         result
+    }
+
+    /// Trasforma una sequenza di numeri in una sequenza normalizzata che parte da 'A'.
+    ///
+    /// Ad ogni numero unico nella sequenza di input viene assegnata una lettera progressiva
+    /// in base all'ordine di apparizione: 1° distinto → 'A', 2° → 'B', ecc.
+    ///
+    /// Esempio: [100, 101, 20, 100] -> "ABCA"
+    fn normalize_sequence_letters(&self, numbers: &[i32]) -> String {
+        use std::collections::HashMap;
+        let mut mapping: HashMap<i32, char> = HashMap::new();
+        let mut out = String::with_capacity(numbers.len());
+
+        for &number in numbers {
+            // Calcola la lettera di default PRIMA di entrare in entry(...)
+            let idx = mapping.len(); // 0 -> 'A', 1 -> 'B', ...
+            debug_assert!(idx < 26, "Più di 26 simboli distinti nella parola");
+            let default_ch = char::from_u32('A' as u32 + idx as u32).unwrap_or('?');
+
+            let ch = *mapping.entry(number).or_insert(default_ch);
+            out.push(ch);
+        }
+
+        out
     }
 }
 
@@ -938,28 +962,6 @@ impl Crossword {
             .map(|(num, _)| *num)
             .collect();
     }
-
-    /// Verifica se tutte le parole complete esistono nel dizionario
-    /// Questa funzione estrae tutte le parole dal cruciverba
-    /// e verifica se ogni parola completa (senza celle vuote)
-    /// esiste nel dizionario fornito.
-    ///
-    /// # Arguments
-    /// * `dictionary` - Un riferimento al dizionario da usare per la verifica delle parole
-    ///
-    /// # Returns
-    /// `true` se tutte le parole complete esistono nel dizionario, `false
-    async fn all_complete_words_exist(&self, dictionary: &Dictionary) -> bool {
-        let words = self.extract_words();
-        for word in words {
-            let word_str = word.as_string(&self.grid);
-            if !word_str.contains('_') && !dictionary.contains(&word_str).await {
-                error!("Parola non trovata nel dizionario: {}", word_str);
-                return false;
-            }
-        }
-        true
-    }
 }
 
 #[cfg(test)]
@@ -1082,8 +1084,8 @@ mod tests {
         };
 
         let input_sequence = vec![100, 101, 20, 100];
-        let constraints = w.normalize_sequence(&input_sequence);
+        let constraints = w.normalize_sequence_letters(&input_sequence);
 
-        assert_eq!(constraints, vec![1, 2, 3, 1]);
+        assert_eq!(constraints, "ABCA");
     }
 }

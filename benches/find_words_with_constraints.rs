@@ -42,12 +42,12 @@ fn bench_find_words_with_constraints(c: &mut Criterion) {
 
     // Maschere di vincoli di complessità diversa
     let masks: Vec<(&str, &str)> = vec![
-        ("mask_7_ricorrenze", "1231334"), // maschera usata anche nei test
-        ("mask_7_tutti_diversi", "1234567"),
-        ("mask_7_tutti_uguali", "1111111"),
-        ("mask_8_alternata", "12121212"),
-        ("mask_8_ibrida", "12314235"),
-        ("mask_10_mista", "1234512345"),
+        ("mask_7_ricorrenze", "ABCAACD"), // equivalente di "1231334"
+        ("mask_7_tutti_diversi", "ABCDEFG"),
+        ("mask_7_tutti_uguali", "AAAAAAA"),
+        ("mask_8_alternata", "ABABABAB"),
+        ("mask_8_ibrida", "ABCADBEF"),
+        ("mask_10_mista", "ABCDEABCDE"),
     ];
 
     let mut group = c.benchmark_group("find_words_with_constraints");
