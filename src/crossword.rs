@@ -3,12 +3,13 @@ use crate::constants::CROSSWORDS_MIN_ROW;
 use crate::dictionary::Dictionary;
 use crate::word::Direction;
 use crate::word::Word;
-
 use dialoguer::Input;
 use dialoguer::console::Style;
 use dialoguer::theme::ColorfulTheme;
+use im::hashmap;
 use im::{HashMap, HashSet};
-use itertools::Itertools;
+// use itertools::Itertools;
+use rayon::prelude::*;
 use std::error::Error;
 use std::fmt;
 use std::str::FromStr;
@@ -164,8 +165,6 @@ pub struct Crossword {
     solutions: Vec<HashMap<u8, char>>, // raccoglie tutte le soluzioni
 
     assigned: HashMap<u8, char>, // Lettere assegnate al numero durante la risoluzione.
-    letters_by_frequency: Vec<char>, // Numeri ordinati per frequenza decrescente
-    numbers_by_frequency: Vec<u8>, // Numeri ordinati per frequenza decrescente
 }
 
 impl fmt::Display for Crossword {
@@ -205,11 +204,6 @@ impl Default for Crossword {
             provided_letters: vec![],
             solutions: vec![],
             assigned: HashMap::new(),
-            letters_by_frequency: vec![
-                'E', 'A', 'I', 'O', 'N', 'L', 'R', 'T', 'S', 'C', 'D', 'U', 'M', 'P', 'V', 'F',
-                'G', 'B', 'H', 'Z', 'Q', 'J', 'K', 'W', 'X', 'Y',
-            ],
-            numbers_by_frequency: vec![],
         }
     }
 }
@@ -780,34 +774,54 @@ impl Crossword {
             );
         });
 
+        let mut insiemi = hashmap![];
+
         words.iter().enumerate().for_each(|(index, word)| {
             let found = dictionary
-                .find_words_with_constraints(&word.as_mask(&self.grid))
+                .find_words_with_constraints_par(&word.as_mask(&self.grid))
                 .unwrap();
             println!("=================");
-            println!("[{index}] - found words: {}", found.len());
+            println!("[{}] - found words: {}", index + 1, found.len());
+
+            let cells = self.get_cells_from_word(&word);
+
+            // prendi tutti i numeri da cells
+            let numbers: Vec<u8> = cells.iter().map(|&cell| cell.number.unwrap()).collect();
+
+            // stampa a video i numeri
+            println!("Numbers: {:?}", &numbers);
+            insiemi.insert(index + 1, numbers);
         });
 
-        /*
-                let (mapping, used) = self.prefill();
-                println!("Prefill mapping: {:?}, used: {:?}", mapping, used);
+        // Calcola l'intersezione tra gli insiemi di numeri
+        let keys: Vec<_> = insiemi.keys().cloned().collect();
 
-                let mut mappa_assegnazioni = hashmap![];
-                for (num, ch) in self.provided_letters.iter() {
-                    mappa_assegnazioni.insert(*num, *ch);
-                }
+        // 1. Precalcola tutte le coppie di indici
+        let pairs: Vec<(usize, usize)> = (0..keys.len())
+            .flat_map(|i| (i + 1..keys.len()).map(move |j| (i, j)))
+            .collect();
 
-                self.calculate_numbers_frequency();
-                let mut numeri_da_assegnare = self.numbers_by_frequency.clone();
+        // 2. Parallelizza il calcolo delle intersezioni
+        let mut results: Vec<((usize, usize), HashSet<u8>)> = pairs
+            .into_par_iter()
+            .map(|(i, j)| {
+                let k1 = keys[i];
+                let k2 = keys[j];
+                let v1 = &insiemi[&k1];
+                let v2 = &insiemi[&k2];
+                let intersection: HashSet<u8> =
+                    v1.iter().copied().filter(|x| v2.contains(x)).collect();
+                ((k1, k2), intersection)
+            })
+            .filter(|(_, intersection)| intersection.len() >= 2)
+            .collect();
 
-                // rimuovi le lettere già fornite che sono dentro mappa_assegnazioni
-                for (num, ch) in mappa_assegnazioni.iter() {
-                    if let Some(pos) = numeri_da_assegnare.iter().position(|&n| n == *num) {
-                        numeri_da_assegnare.remove(pos);
-                    }
-                }
-                dbg!(&numeri_da_assegnare);
-        */
+        //
+        // ordina result per la lunghezza del value
+        results.sort_by_key(|(_, intersection)| std::cmp::Reverse(intersection.len()));
+        for ((k1, k2), intersection) in results {
+            println!("Intersezione tra {} e {}: {:?}", k1, k2, intersection);
+        }
         Ok(())
     }
 
@@ -834,26 +848,6 @@ impl Crossword {
             }
         }
         (mapping, used)
-    }
-
-    fn calculate_numbers_frequency(&mut self) {
-        let mut numbers_frequency: HashMap<u8, u8> = HashMap::new();
-        for word in &self.words {
-            for cell in word {
-                if let Some(num) = cell.number {
-                    *numbers_frequency.entry(num).or_insert(0) += 1;
-                }
-            }
-        }
-
-        // ordina per frequenza decrescente e inserisci in self.numbers_by_frequency
-        self.numbers_by_frequency = numbers_frequency
-            .iter()
-            .collect::<Vec<(&u8, &u8)>>()
-            .into_iter()
-            .sorted_by(|a, b| b.1.cmp(a.1)) // Ordina per frequenza decrescente
-            .map(|(num, _)| *num)
-            .collect();
     }
 }
 
@@ -892,52 +886,6 @@ mod tests {
         assert_eq!(cells[0].letter, Some('A'));
         assert_eq!(cells[1].letter, Some('B'));
         assert_eq!(cells[2].letter, Some('C'));
-    }
-
-    #[test]
-    fn test_calculate_numbers_frequency() {
-        let grid = vec![
-            vec![
-                CrosswordCell::new(None, Some(1)),
-                CrosswordCell::new(None, Some(2)),
-                CrosswordCell::new(None, Some(1)),
-            ],
-            vec![
-                CrosswordCell::new(None, Some(2)),
-                CrosswordCell::new(None, Some(3)),
-                CrosswordCell::new(None, Some(1)),
-            ],
-        ];
-
-        let mut crossword = Crossword {
-            rows: 2,
-            cols: 3,
-            grid,
-            words: vec![
-                vec![
-                    CrosswordCell::new(None, Some(1)),
-                    CrosswordCell::new(None, Some(2)),
-                    CrosswordCell::new(None, Some(1)),
-                ],
-                vec![
-                    CrosswordCell::new(None, Some(2)),
-                    CrosswordCell::new(None, Some(3)),
-                    CrosswordCell::new(None, Some(1)),
-                ],
-            ],
-            provided_letters: vec![],
-            solutions: vec![],
-            assigned: HashMap::new(),
-            letters_by_frequency: vec![],
-            numbers_by_frequency: vec![],
-        };
-
-        crossword.calculate_numbers_frequency();
-        dbg!(&crossword.numbers_by_frequency);
-
-        assert_eq!(crossword.numbers_by_frequency[0], 1);
-        assert_eq!(crossword.numbers_by_frequency[1], 2);
-        assert_eq!(crossword.numbers_by_frequency[2], 3);
     }
 
     #[tokio::test]

@@ -117,29 +117,26 @@ impl Dictionary {
     fn check_pattern_fast(&self, word: &str, rules: &Rules, constraint_len: usize) -> bool {
         let view = WordView::from(word);
 
-        // Controllo lunghezza in caratteri (coerente con la maschera)
         if view.len() != constraint_len {
             return false;
         }
 
-        for (digit, values) in &rules.rules {
+        // Pre-calcola i caratteri per accesso O(1)
+        let chars: Vec<char> = (0..view.len())
+            .map(|i| view.char_at(i).unwrap_or('\0'))
+            .collect();
+
+        for (_digit, values) in &rules.rules {
             match values {
-                // Vincolo di unicità: conta quante volte compare il carattere nella parola
                 Rule::Diversity(pos) => {
                     let p = *pos as usize;
-                    let target = match view.char_at(p) {
-                        Some(c) => c,
-                        None => return false,
-                    };
-
-                    // O(n) con accesso O(1) per indice; niente nth() ripetuti
+                    let target = chars[p];
                     let mut count = 0;
-
-                    for i in 0..view.len() {
-                        if view.char_at(i) == Some(target) {
+                    for &c in &chars {
+                        if c == target {
                             count += 1;
                             if count > 1 {
-                                break;
+                                return false;
                             }
                         }
                     }
@@ -147,23 +144,17 @@ impl Dictionary {
                         return false;
                     }
                 }
-                // Vincolo di uguaglianza: tutte le posizioni devono essere uguali al riferimento
                 Rule::Equality(indexes) => {
-                    // Prendi la lettera di riferimento dalla prima posizione del gruppo
                     if indexes.is_empty() {
                         return false;
                     }
-                    let first_idx = indexes[0] as usize;
-                    let reference = match view.char_at(first_idx) {
-                        Some(c) => c,
-                        None => return false,
-                    };
-                    // Tutte le posizioni devono avere la stessa lettera
-                    for &idx in indexes.iter().skip(1) {
-                        let i = idx as usize;
-                        if view.char_at(i) != Some(reference) {
-                            return false;
-                        }
+                    let reference = chars[indexes[0] as usize];
+                    if !indexes
+                        .iter()
+                        .skip(1)
+                        .all(|&idx| chars[idx as usize] == reference)
+                    {
+                        return false;
                     }
                 }
             }

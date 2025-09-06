@@ -1,5 +1,4 @@
 use crate::crossword::CrosswordCell;
-use im::HashMap;
 
 /// Enum per rappresentare la direzione di una parola nel cruciverba
 #[derive(Debug, Clone, Copy)]
