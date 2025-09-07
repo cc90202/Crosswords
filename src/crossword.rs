@@ -8,15 +8,15 @@ use dialoguer::console::Style;
 use dialoguer::theme::ColorfulTheme;
 use im::hashmap;
 use im::{HashMap, HashSet};
-// use itertools::Itertools;
 use rayon::prelude::*;
 use std::error::Error;
 use std::fmt;
+use std::rc::Rc;
 use std::str::FromStr;
 use tokio::fs::read_to_string;
 use tracing::info;
 
-/// # CrosswordCell - Struttura che rappresenta una cella del cruciverba
+/// Struttura che rappresenta una cella del cruciverba
 #[derive(Debug, Clone, Default)]
 pub struct CrosswordCell {
     pub letter: Option<char>, // La lettera inserita, se presente
@@ -24,7 +24,7 @@ pub struct CrosswordCell {
 }
 
 impl CrosswordCell {
-    /// # new - Crea una nuova cella di cruciverba con lettera e numero opzionali
+    /// Crea una nuova cella di cruciverba con lettera e numero opzionali
     ///
     /// # Arguments
     /// * `letter` - Un carattere opzionale che rappresenta la lettera della cella, se presente.
@@ -47,7 +47,7 @@ impl CrosswordCell {
 }
 
 impl fmt::Display for CrosswordCell {
-    /// # fmt - Formatta la cella per la visualizzazione
+    /// Formatta la cella per la visualizzazione
     ///
     /// # Arguments
     /// * `f` - Un formatter per scrivere l'output.
@@ -73,7 +73,7 @@ impl fmt::Display for CrosswordCell {
     }
 }
 
-/// # OptionalChar - Struttura per rappresentare un carattere opzionale
+/// Struttura per rappresentare un carattere opzionale
 #[derive(Debug, Clone, Copy)]
 struct OptionalChar(pub Option<char>);
 
@@ -473,6 +473,30 @@ impl Crossword {
     fn get_cells_from_word(&self, word: &Word) -> Vec<&CrosswordCell> {
         word.cells.iter().map(|&(r, c)| &self.grid[r][c]).collect()
     }
+    // TODO: raffinare
+    fn join(
+        &self,
+        cells: &[&CrosswordCell],
+        word: &str,
+    ) -> Result<HashMap<u8, char>, Box<dyn Error>> {
+        // Crea il dizionario zip tra cells.number e word.chars()
+        // es: [(1, 'A'), (2, 'B'), (3, 'C')]
+        // La lunghezza della parola deve essere uguale al numerodelle celle.
+        if cells.len() != word.len() {
+            return Err(
+                "La lunghezza della parola deve essere uguale alla lunghezza delle celle".into(),
+            );
+        }
+        // La lunghezza della parola deve essere uguale alla lunghezza delle celle
+        let zip: HashMap<u8, char> = cells
+            .iter()
+            .map(|cell| cell.number.expect("Cella senza numero"))
+            .zip(word.chars())
+            .collect();
+        //dbg!(&zip);
+
+        Ok(zip)
+    }
 
     /// Riempi le celle con le lettere fornite
     /// Operazione che viene fatta inizialmente per fare un primo popolamento dello schema
@@ -638,125 +662,13 @@ impl Crossword {
         }
     }
 
-    /// Ottiene il pattern di una parola dalla griglia.
+    /// Risolve con join e riduzioni il cruciverba.
     ///
-    /// Crea una stringa che rappresenta lo stato attuale di una parola, usando
-    /// le lettere presenti nella griglia e '_' per le celle vuote.
-    ///
-    /// # Arguments
-    /// * `word` - Un riferimento alla `Word` di cui generare il pattern.
+    /// # Args
+    /// * `dictionary` - Un riferimento a un dizionario di parole.
     ///
     /// # Returns
-    /// Una `String` con il pattern della parola (es. "A_PL_").
-    fn get_word_pattern_as_string(&self, word: &Word) -> String {
-        word.cells
-            .iter()
-            .map(|&(r, c)| self.grid[r][c].letter.unwrap_or('_'))
-            .collect()
-    }
-
-    /// Crea un pattern Regex e i vincoli di uguaglianza.
-    ///
-    /// Genera una stringa di pattern semplice e una lista di vincoli.
-    /// - Le lettere esistenti vengono inserite direttamente.
-    /// - Le celle vuote diventano un punto (`.`).
-    /// - Per le sequenze di celle adiacenti con lo stesso numero, aggiunge un vincolo
-    ///   che specifica che i caratteri in quelle posizioni devono essere uguali.
-    ///
-    /// # Arguments
-    /// * `word` - La `Word` da cui generare il pattern.
-    ///
-    /// # Returns
-    /// Una tupla `(String, Vec<Vec<usize>>)` dove:
-    /// - La `String` è il pattern regex semplice (es. "C..A").
-    /// - Il `Vec<Vec<usize>>` contiene i gruppi di indici che devono avere lettere uguali.
-    fn get_word_pattern_and_constraints(&self, word: &Word) -> (String, Vec<Vec<usize>>) {
-        let mut pattern = String::new();
-        let mut constraints: Vec<Vec<usize>> = Vec::new();
-        let mut i = 0;
-        let cells = &word.cells;
-
-        while i < cells.len() {
-            let (r, c) = cells[i];
-            let cell = &self.grid[r][c];
-
-            if let Some(letter) = cell.letter {
-                pattern.push(letter);
-                i += 1;
-                continue;
-            }
-
-            if let Some(num) = cell.number {
-                let mut j = i + 1;
-                while j < cells.len() {
-                    let (next_r, next_c) = cells[j];
-                    let next_cell = &self.grid[next_r][next_c];
-                    if next_cell.number != Some(num) || next_cell.letter.is_some() {
-                        break;
-                    }
-                    j += 1;
-                }
-
-                let consecutive_count = j - i;
-                if consecutive_count > 1 {
-                    // Trovata una sequenza. Aggiungi '.' al pattern e crea un vincolo.
-                    let mut group_indices = Vec::new();
-                    for k in 0..consecutive_count {
-                        pattern.push('.');
-                        group_indices.push(i + k);
-                    }
-                    constraints.push(group_indices);
-                    i = j; // Salta alla fine della sequenza
-                    continue;
-                }
-            }
-
-            pattern.push('.');
-            i += 1;
-        }
-        (pattern, constraints)
-    }
-
-    /// Trova una Word con lettere disponibili
-    /// Questa funzione cerca una parola nel dizionario che
-    /// può essere completata con le lettere disponibili nella griglia.
-    ///
-    /// # Arguments
-    /// * `words` - Un riferimento a un slice di `Word` da cui cercare.
-    /// * `word_str` - Una stringa che rappresenta la parola da cercare.
-    ///
-    /// # Returns
-    /// Un `Option<&Word>` che contiene la parola trovata, se esiste.
-    fn find_word_with_available_letters<'a>(
-        &self,
-        words: &'a [Word],
-        word_str: &str,
-    ) -> Option<&'a Word> {
-        let target: Vec<char> = word_str.to_uppercase().chars().collect();
-
-        words.iter().find(|word| {
-            if word.cells.len() != target.len() {
-                return false;
-            }
-            word.cells.iter().zip(target.iter()).all(|(&(r, c), &ch)| {
-                match self.grid[r][c].letter {
-                    Some(cell_ch) => cell_ch == ch,
-                    None => true, // cella vuota, può essere riempita
-                }
-            })
-        })
-    }
-
-    fn first_empty_number_in_word(&self, word: &Word) -> Option<u8> {
-        for &(r, c) in &word.cells {
-            let cell = &self.grid[r][c];
-            if cell.letter.is_none() {
-                return cell.number;
-            }
-        }
-        None
-    }
-
+    /// * `Result<(), Box<dyn Error>>` - Un risultato che indica se il cruciverba è stato risolto correttamente.
     pub fn solve(&mut self, dictionary: &Dictionary) -> Result<(), Box<dyn Error>> {
         self.fill_with_provided_letters()?;
 
@@ -774,14 +686,18 @@ impl Crossword {
             );
         });
 
-        let mut insiemi = hashmap![];
+        let mut letters_set = hashmap![];
+        let mut founds = hashmap![];
 
+        // Cerca le parole nel dizionario che corrispondono alla maschera in words
         words.iter().enumerate().for_each(|(index, word)| {
-            let found = dictionary
-                .find_words_with_constraints_par(&word.as_mask(&self.grid))
+            let found_words = dictionary
+                .find_words_with_constraints_par(&word.as_mask(&self.grid)) // parallelo
                 .unwrap();
+
             println!("=================");
-            println!("[{}] - found words: {}", index + 1, found.len());
+            println!("[{}] - found words: {}", index + 1, &found_words.len());
+            founds.insert(index, Rc::new(found_words));
 
             let cells = self.get_cells_from_word(&word);
 
@@ -790,25 +706,25 @@ impl Crossword {
 
             // stampa a video i numeri
             println!("Numbers: {:?}", &numbers);
-            insiemi.insert(index + 1, numbers);
+            letters_set.insert(index + 1, (numbers, false));
         });
-
+       
         // Calcola l'intersezione tra gli insiemi di numeri
-        let keys: Vec<_> = insiemi.keys().cloned().collect();
+        let keys: Vec<_> = letters_set.keys().cloned().collect();
 
-        // 1. Precalcola tutte le coppie di indici
+        // Precalcola tutte le coppie di indici
         let pairs: Vec<(usize, usize)> = (0..keys.len())
             .flat_map(|i| (i + 1..keys.len()).map(move |j| (i, j)))
             .collect();
 
-        // 2. Parallelizza il calcolo delle intersezioni
-        let mut results: Vec<((usize, usize), HashSet<u8>)> = pairs
+        // Parallelizza il calcolo delle intersezioni
+        let mut intersections: Vec<((usize, usize), HashSet<u8>)> = pairs
             .into_par_iter()
             .map(|(i, j)| {
                 let k1 = keys[i];
                 let k2 = keys[j];
-                let v1 = &insiemi[&k1];
-                let v2 = &insiemi[&k2];
+                let v1 = &letters_set[&k1].0;
+                let v2 = &letters_set[&k2].0;
                 let intersection: HashSet<u8> =
                     v1.iter().copied().filter(|x| v2.contains(x)).collect();
                 ((k1, k2), intersection)
@@ -816,11 +732,52 @@ impl Crossword {
             .filter(|(_, intersection)| intersection.len() >= 2)
             .collect();
 
-        //
-        // ordina result per la lunghezza del value
-        results.sort_by_key(|(_, intersection)| std::cmp::Reverse(intersection.len()));
-        for ((k1, k2), intersection) in results {
+        // ordina result per la lunghezza del value (le lettere comuni)
+        intersections.sort_by_key(|(_, intersection)| std::cmp::Reverse(intersection.len()));
+        for ((k1, k2), intersection) in &intersections {
             println!("Intersezione tra {} e {}: {:?}", k1, k2, intersection);
+        }
+
+        // A titolo di mero esempio:
+        // Prendiamo la word in words corrispondente agli indici k1 e k2 del
+        // primo elemento di intersections
+        let (k1, k2) = intersections[0].0;
+        let word1 = &self.words[k1 - 1];
+        let word2 = &self.words[k2 - 1];
+        println!("================");
+        println!("Word1 {}: {:?}", k1, word1);
+        println!("================");
+        println!("Word2 {}: {:?}", k2, word2);
+
+        println!("================");
+        let primi_due: Vec<&str> = founds
+            .get(&(k1 - 1))
+            .map(|rc_vec| rc_vec.iter().take(2).cloned().collect::<Vec<&str>>())
+            .unwrap_or_default();
+
+        println!("Parole {}: [{:?}]", k1, primi_due);
+
+        println!("================");
+        let primi_due: Vec<&str> = founds
+            .get(&(k2 - 1))
+            .map(|rc_vec| rc_vec.iter().take(2).cloned().collect::<Vec<&str>>())
+            .unwrap_or_default();
+
+        println!("Parole {}: [{:?}]", k2, primi_due);
+        println!("Intersezione: {:?}", intersections[0].1);
+
+        let word_cells: Vec<&CrosswordCell> = self.words[k2 - 1].iter().collect();
+        dbg!(&word_cells);
+        dbg!(&primi_due[0]);
+        let map_letters = self.join(&word_cells, primi_due[0]);
+        println!("================");
+        println!("Mapping: {:?}", map_letters);
+        // Estraggo adesso le lettere in intersezione da map_letters
+        for letter in &intersections[0].1 {
+            println!(
+                "Lettera: {}",
+                &map_letters.as_ref().unwrap().get(letter).unwrap()
+            );
         }
         Ok(())
     }
@@ -928,5 +885,35 @@ mod tests {
         let constraints = w.normalize_sequence_letters(&input_sequence);
 
         assert_eq!(constraints, "ABCA");
+    }
+
+    #[test]
+    fn test_join() {
+        use crate::crossword::{Crossword, CrosswordCell};
+        // Crea una griglia 1x3 con numeri
+        let grid = vec![vec![
+            CrosswordCell::new(None, Some(1)),
+            CrosswordCell::new(None, Some(2)),
+            CrosswordCell::new(None, Some(3)),
+            CrosswordCell::new(None, Some(3)),
+        ]];
+        let mut crossword = Crossword::default();
+        crossword.set_grid(&grid);
+
+        // Definisci una parola che prende tutte le celle della riga
+        let word = crate::word::Word {
+            direction: crate::word::Direction::Horizontal,
+            cells: vec![(0, 0), (0, 1), (0, 2), (0, 3)],
+        };
+
+        let cells = crossword.get_cells_from_word(&word);
+        let parola = "ABCC";
+
+        // Chiamata al metodo join (deve essere implementato per restituire una struttura utile)
+        let zip = crossword.join(&cells, parola).unwrap();
+
+        assert_eq!(zip.get(&1), Some(&'A'));
+        assert_eq!(zip.get(&2), Some(&'B'));
+        assert_eq!(zip.get(&3), Some(&'C'));
     }
 }

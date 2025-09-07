@@ -92,7 +92,6 @@ impl Dictionary {
         let res: Vec<&str> = self
             .words
             .par_iter()
-            // Niente filtro su w.len(); controlliamo tutto dentro al check
             .filter(|w| self.check_pattern_fast(w, &rules, constraint_len))
             .map(|w| w.as_str())
             .collect();
@@ -120,6 +119,9 @@ impl Dictionary {
         if view.len() != constraint_len {
             return false;
         }
+
+        // Mappa per tenere traccia delle lettere usate nei gruppi di uguaglianza
+        let mut equality_letters = Vec::new();
 
         // Pre-calcola i caratteri per accesso O(1)
         let chars: Vec<char> = (0..view.len())
@@ -156,10 +158,19 @@ impl Dictionary {
                     {
                         return false;
                     }
+                    equality_letters.push(reference);
                 }
             }
         }
 
+        // Controllo: nessuna lettera deve essere usata in più di un gruppo di uguaglianza
+        let mut seen = HashSet::new();
+        for &letter in &equality_letters {
+            if !seen.insert(letter) {
+                // La lettera è già stata usata in un altro gruppo
+                return false;
+            }
+        }
         true
     }
 
