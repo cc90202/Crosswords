@@ -311796,6 +311796,7 @@ istupidivate
 istupidivi
 istupidivo
 ita
+itaca
 itacense
 itacensi
 itacese
@@ -332385,6 +332386,8 @@ marena
 marene
 marenghi
 marengo
+maine
+marion
 mareografi
 mareografica
 mareografiche
