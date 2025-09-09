@@ -3,10 +3,10 @@ use dialoguer::theme::ColorfulTheme;
 use tracing::info;
 use tracing_subscriber::{EnvFilter, layer::SubscriberExt, util::SubscriberInitExt};
 mod constants;
-mod crossword;
-mod dictionary;
+pub mod crossword;
+pub mod dictionary;
 mod rules;
-mod word;
+pub mod word;
 use crossword::Crossword;
 use crossword::ask_dimension;
 use dictionary::Dictionary;
@@ -75,34 +75,5 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("{crossword}");
     crossword.solve(&dictionary)?;
 
-    /*
-
-    if crossword.get_solutions().is_empty() {
-        println!("Nessuna mappatura trovata.");
-    } else {
-        for (i, sol) in crossword.get_solutions().iter().enumerate() {
-            println!("Soluzione #{}:", i + 1);
-            let mut nums: Vec<_> = sol.keys().cloned().collect();
-            nums.sort();
-            for num in nums {
-                println!(" {} -> {}", num, sol.get(&num).unwrap());
-            }
-
-            println!("Parole decifrate:");
-            for word in &crossword.get_coded_words() {
-                let decoded: String = word
-                    .iter()
-                    .map(|t| match (t.get_letter(), t.get_number()) {
-                        (Some(c), _) => c,
-                        (None, Some(n)) => *sol.get(&n).expect("mancante in mapping"),
-                        (None, None) => '?',
-                    })
-                    .collect();
-                println!("{}", decoded);
-            }
-            println!("---------------------");
-        }
-    }
-    */
     Ok(())
 }

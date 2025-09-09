@@ -50,7 +50,7 @@ impl Dictionary {
     }
 
     /// Cerca una parola nel dizionario con i vincoli specificati.
-    /// I vincoli sono rappresentati da machere come "ABCA".
+    /// I vincoli sono rappresentati da maschere come "ABCA".
     ///
     /// # Arguments
     /// * `constraint` - La stringa di vincoli da utilizzare per la ricerca.
@@ -172,19 +172,6 @@ impl Dictionary {
             }
         }
         true
-    }
-
-    /// Verifica se una parola esiste nel dizionario.
-    ///
-    /// La ricerca è case-insensitive.
-    ///
-    /// # Arguments
-    /// * `word` - La parola da cercare.
-    ///
-    /// # Returns
-    /// Un `bool` che indica se la parola esiste nel dizionario.
-    pub async fn contains(&self, word: &str) -> bool {
-        self.words.contains(&word.to_ascii_lowercase())
     }
 }
 

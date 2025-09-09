@@ -101,6 +101,10 @@ impl<'a> WordView<'a> {
         }
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
     #[inline]
     pub fn char_at(&self, idx: usize) -> Option<char> {
         match self {

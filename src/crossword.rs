@@ -7,6 +7,7 @@ use dialoguer::Input;
 use dialoguer::console::Style;
 use dialoguer::theme::ColorfulTheme;
 use im::hashmap;
+use im::hashset;
 use im::{HashMap, HashSet};
 use rayon::prelude::*;
 use std::error::Error;
@@ -36,14 +37,6 @@ impl CrosswordCell {
     fn new(letter: Option<char>, number: Option<u8>) -> Self {
         CrosswordCell { letter, number }
     }
-
-    pub fn get_letter(&self) -> Option<char> {
-        self.letter
-    }
-
-    pub fn get_number(&self) -> Option<u8> {
-        self.number
-    }
 }
 
 impl fmt::Display for CrosswordCell {
@@ -55,13 +48,15 @@ impl fmt::Display for CrosswordCell {
     /// # Returns
     /// Un `fmt::Result` che indica se la formattazione è riuscita o meno.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        use colored::Colorize;
+
         let out = match (self.letter, self.number) {
             (None, None) => "   ".to_string(),
-            (None, Some(n)) if n < 10 => format!(" {} ", n),
-            (None, Some(n)) => format!("{:02} ", n), // due cifre + spazio
-            (Some(l), None) => format!("{}  ", l),   // lettera + '_' + '_'
-            (Some(l), Some(n)) if n < 10 => format!("{}{} ", l, n),
-            (Some(l), Some(n)) => format!("{}{:02}", l, n), // occupa tutte e 3 le posizioni
+            (None, Some(n)) if n < 10 => format!(" {n} "),
+            (None, Some(n)) => format!("{n:02} "), // due cifre + spazio
+            (Some(l), None) => format!("{l}  "),   // lettera + '_' + '_'
+            (Some(l), Some(n)) if n < 10 => format!("{l}{n} "),
+            (Some(l), Some(n)) => format!("{l}{n:02}"), // occupa tutte e 3 le posizioni
         };
 
         // Garantisce lunghezza esatta 3 (se stringhe alternative cambiano)
@@ -69,7 +64,12 @@ impl fmt::Display for CrosswordCell {
         let a = chars.next().unwrap_or(' ');
         let b = chars.next().unwrap_or(' ');
         let c = chars.next().unwrap_or(' ');
-        write!(f, "{}{}{}", a, b, c)
+        // Color only the letter (first char) if present
+        if self.letter.is_some() {
+            write!(f, "{}{}{}", a.to_string().green(), b, c)
+        } else {
+            write!(f, "{a}{b}{c}")
+        }
     }
 }
 
@@ -111,7 +111,7 @@ impl fmt::Display for OptionalChar {
     /// Un `fmt::Result` che indica se la formattazione è riuscita o meno.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if let Some(c) = self.0 {
-            write!(f, "{}", c)
+            write!(f, "{c}")
         } else {
             // Nessun carattere: stampiamo stringa vuota
             Ok(())
@@ -162,8 +162,7 @@ pub struct Crossword {
     grid: Vec<Vec<CrosswordCell>>,
     words: Vec<Vec<CrosswordCell>>,
     provided_letters: Vec<(u8, char)>, // Numeri e lettere fornite inizialmente
-    solutions: Vec<HashMap<u8, char>>, // raccoglie tutte le soluzioni
-
+    //solutions: Vec<HashMap<u8, char>>, // raccoglie tutte le soluzioni
     assigned: HashMap<u8, char>, // Lettere assegnate al numero durante la risoluzione.
 }
 
@@ -186,7 +185,7 @@ impl fmt::Display for Crossword {
         for row in &self.grid {
             write!(f, "|")?;
             for cell in row {
-                write!(f, "{}|", cell)?; // cella (3) + separatore
+                write!(f, "{cell}|")?; // cella (3) + separatore
             }
             writeln!(f)?;
         }
@@ -202,21 +201,13 @@ impl Default for Crossword {
             grid: vec![],
             words: vec![],
             provided_letters: vec![],
-            solutions: vec![],
+            //solutions: vec![],
             assigned: HashMap::new(),
         }
     }
 }
 
 impl Crossword {
-    /// Ritorna la grid
-    ///
-    /// # Returns
-    /// Un riferimento immutabile alla griglia del cruciverba.
-    pub fn get_grid(&self) -> &[Vec<CrosswordCell>] {
-        &self.grid
-    }
-
     /// Imposta il numero di righe del cruciverba
     ///
     /// # Arguments
@@ -228,13 +219,20 @@ impl Crossword {
     pub fn set_rows(&mut self, rows: usize) -> Result<(), Box<dyn Error>> {
         if !(CROSSWORDS_MIN_ROW..=CROSSWORDS_MAX_ROW).contains(&rows) {
             return Err(format!(
-                "Il numero di righe deve essere tra {} e {}",
-                CROSSWORDS_MIN_ROW, CROSSWORDS_MAX_ROW
+                "Il numero di righe deve essere tra {CROSSWORDS_MIN_ROW} e {CROSSWORDS_MAX_ROW}"
             )
             .into());
         }
         self.rows = rows;
         Ok(())
+    }
+
+    /// Getter per la griglia del cruciverba
+    ///
+    /// # Returns
+    /// Un riferimento alla griglia del cruciverba, che è una matrice di `CrosswordCell`.
+    pub fn get_grid(&self) -> &Vec<Vec<CrosswordCell>> {
+        &self.grid
     }
 
     /// Imposta il numero di colonne del cruciverba
@@ -248,8 +246,7 @@ impl Crossword {
     pub fn set_cols(&mut self, cols: usize) -> Result<(), Box<dyn Error>> {
         if !(CROSSWORDS_MIN_ROW..=CROSSWORDS_MAX_ROW).contains(&cols) {
             return Err(format!(
-                "Il numero di colonne deve essere tra {} e {}",
-                CROSSWORDS_MIN_ROW, CROSSWORDS_MAX_ROW
+                "Il numero di colonne deve essere tra {CROSSWORDS_MIN_ROW} e {CROSSWORDS_MAX_ROW}"
             )
             .into());
         }
@@ -275,12 +272,16 @@ impl Crossword {
         for (row, row_vec) in self.grid.iter_mut().enumerate() {
             for (col, cell) in row_vec.iter_mut().enumerate() {
                 // Alterna colori basandosi sulla posizione
-                let color = if (row + col) % 2 == 0 { 46 } else { 196 }; // Verde/Rosso
+                let color = if (row + col).is_multiple_of(2) {
+                    46
+                } else {
+                    196
+                }; // Verde/Rosso
 
                 // Crea un tema personalizzato con il colore per questa cella
                 let cell_theme = ColorfulTheme {
                     prompt_style: Style::new().for_stderr().color256(color),
-                    prompt_prefix: Style::new().apply_to(format!("📍 [{},{}] ", row, col)),
+                    prompt_prefix: Style::new().apply_to(format!("📍 [{row},{col}] ")),
                     ..ColorfulTheme::default()
                 };
 
@@ -436,13 +437,9 @@ impl Crossword {
         Ok(())
     }
 
-    pub fn get_solutions(&self) -> Vec<HashMap<u8, char>> {
-        self.solutions.clone()
-    }
-
-    pub fn get_coded_words(&self) -> Vec<Vec<CrosswordCell>> {
-        self.words.clone()
-    }
+    // pub fn get_solutions(&self) -> Vec<HashMap<u8, char>> {
+    //     self.solutions.clone()
+    // }
 
     /// Riempie il numero con la lettera corrispondente
     ///
@@ -453,11 +450,12 @@ impl Crossword {
     /// # Returns
     /// Un `Result` che indica se l'operazione è riuscita o meno.
     fn fill_number_with_letter(&mut self, number: u8, letter: char) -> Result<(), Box<dyn Error>> {
+        let uppercase = letter.to_ascii_uppercase();
         self.grid
             .iter_mut()
             .flat_map(|row| row.iter_mut())
             .filter(|cell| cell.number == Some(number))
-            .for_each(|cell| cell.letter = Some(letter));
+            .for_each(|cell| cell.letter = Some(uppercase));
         Ok(())
     }
 
@@ -662,7 +660,7 @@ impl Crossword {
         }
     }
 
-    /// Risolve con join e riduzioni il cruciverba.
+    /// Risolve con map e riduzioni il cruciverba.
     ///
     /// # Args
     /// * `dictionary` - Un riferimento a un dizionario di parole.
@@ -670,10 +668,11 @@ impl Crossword {
     /// # Returns
     /// * `Result<(), Box<dyn Error>>` - Un risultato che indica se il cruciverba è stato risolto correttamente.
     pub fn solve(&mut self, dictionary: &Dictionary) -> Result<(), Box<dyn Error>> {
+        use colored::*;
         self.fill_with_provided_letters()?;
 
         let words = self.extract_words();
-        info!("Words: {}", words.len()); // stampa a video lo schema
+        info!("Words: {}", words.len());
 
         self.convert_to_words(&words);
 
@@ -686,20 +685,273 @@ impl Crossword {
             );
         });
 
-        let mut letters_set = hashmap![];
-        let mut founds = hashmap![];
-
         // Cerca le parole nel dizionario che corrispondono alla maschera in words
+        let (word_set, mut found) = self.find_words_with_mask(&words, dictionary);
+
+        // Calcola l'intersezione tra gli insiemi di numeri
+        let intersections = self.calcola_intersezioni(&word_set);
+        for ((k1, k2), intersection) in &intersections {
+            println!("Intersezione tra {k1} e {k2}: {intersection:?}");
+        }
+
+        for ((k1, k2), intersection) in &intersections {
+            println!("==== Mapping di {k1} e {k2}");
+            let mapped = self.mapping(*k1, *k2, intersection, &found)?;
+            println!("Token comune: {mapped:?}");
+            if mapped.is_empty() {
+                continue;
+            }
+            let riduzione_1 = self.reduce_fast(&mapped, found.get(&(k1 - 1)).unwrap().clone());
+            let riduzione_2 = self.reduce_fast(&mapped, found.get(&(k2 - 1)).unwrap().clone());
+
+            #[cfg(debug_assertions)]
+            {
+                println!("Mapping riduzione [{k1}]: {riduzione_1:?}");
+                println!("Mapping riduzione [{k2}]: {riduzione_2:?}");
+
+                println!(
+                    "{} [{k1}] => {:?}",
+                    "BEFORE REDUX: FOUND".green(),
+                    found.get(&(k1 - 1)).unwrap()
+                );
+                println!(
+                    "{} [{k2}] => {:?}",
+                    "BEFORE REDUX: FOUND".green(),
+                    found.get(&(k2 - 1)).unwrap()
+                );
+                println!("{}: {:?}", "RIDUZIONE_1".blue(), riduzione_1);
+                println!("{}: {:?}", "RIDUZIONE_2".blue(), riduzione_2);
+            }
+
+            found.insert(k1 - 1, Rc::new(riduzione_1));
+            found.insert(k2 - 1, Rc::new(riduzione_2));
+
+            #[cfg(debug_assertions)]
+            {
+                // premi un tasto per continuare con Dialoguer
+                let _ = Input::<String>::with_theme(&ColorfulTheme::default())
+                    .with_prompt("Premi invio per continuare...")
+                    .allow_empty(true)
+                    .interact_text();
+
+                println!(
+                    "{} [{k1}]=> {:?}",
+                    "AFTER REDUX: FOUND".yellow(),
+                    found.get(&(k1 - 1)).unwrap()
+                );
+                println!(
+                    "{} [{k2}]=> {:?}",
+                    "AFTER REDUX: FOUND".yellow(),
+                    found.get(&(k2 - 1)).unwrap()
+                );
+
+                let _ = Input::<String>::with_theme(&ColorfulTheme::default())
+                    .with_prompt("Premi invio per continuare...")
+                    .allow_empty(true)
+                    .interact_text();
+            }
+        }
+
+        for (index, item) in found {
+            if item.len() == 1 {
+                println!("{} [{}] => {:?}", "FOUND".green(), index + 1, item);
+                self.fill_grid_with_found(item[0], index)?;
+            } else {
+                println!("\t{} [{}] => {:?}", "FOUND".yellow(), index + 1, item);
+            }
+        }
+
+        println!("{self}"); // stampa il cruciverba
+        Ok(())
+    }
+
+    /// Riempie l grid con la parola trovata
+    ///
+    /// # Arguments
+    /// * `found` - La parola trovata da inserire nella griglia.
+    /// * `index` - L'indice della parola nella lista delle parole.
+    ///
+    /// # Returns
+    /// Un `Result` che indica se l'operazione è riuscita o meno.
+    fn fill_grid_with_found(&mut self, found: &str, index: usize) -> Result<(), Box<dyn Error>> {
+        let word_cells: Vec<&CrosswordCell> = self.words[index].iter().collect();
+        let map_letters = self.join(&word_cells, found);
+
+        if let Err(err) = map_letters {
+            println!("Errore: {err}");
+            return Err(err);
+        }
+
+        for (number, letter) in map_letters.unwrap() {
+            self.fill_number_with_letter(number, letter)?;
+        }
+        Ok(())
+    }
+
+    /// Estrae le lettere di una word dalla celle della griglia che corrispondono a un set di numeri (common).
+    /// Esempio; word_cells = [ (0,0)=1, (0,1)=2, (0,2)=3 ]
+    ///          word = "ABC"
+    ///          common = {2,3}
+    ///          restituisce "BC"
+    /// # Arguments
+    /// * `word_cells` - Un slice di riferimenti alle celle della parola.
+    /// * `word` - La parola da cui estrarre le lettere.
+    /// * `common` - Un riferimento a un insieme di numeri comuni tra le due parole.
+    ///
+    /// # Returns
+    /// Un `Result` che contiene una stringa con le lettere comuni estratte
+    fn get_common_letters_between_words(
+        &self,
+        word_cells: &[&CrosswordCell],
+        word: &str,
+        common: &HashSet<u8>,
+    ) -> Result<String, Box<dyn std::error::Error>> {
+        let map_letters = self.join(word_cells, word);
+        if let Err(err) = map_letters {
+            println!("Errore: {err}");
+            return Err(err);
+        }
+
+        let mut result = String::new();
+        for letter in common {
+            result.push(*map_letters.as_ref().unwrap().get(letter).unwrap());
+        }
+        Ok(result)
+    }
+    /// Trova l'intersezione delle lettere comuni tra due parole (map & reduce)
+    ///
+    /// # Arguments
+    /// * `set_1` - L'indice della prima parola.
+    /// * `set_2` - L'indice della seconda parola.
+    /// * `intersection` - Un riferimento a un insieme di numeri comuni tra le due parole.
+    /// * `found` - Un riferimento a una mappa che associa gli indici delle parole alle parole trovate.
+    ///
+    /// # Returns
+    /// Un `Result` che contiene un insieme di stringhe con le lettere comuni tra le due parole
+    fn mapping(
+        &self,
+        set_1: usize,
+        set_2: usize,
+        intersection: &HashSet<u8>,
+        found: &HashMap<usize, Rc<Vec<&str>>>,
+    ) -> Result<HashSet<String>, Box<dyn std::error::Error>> {
+        let mut per_riduzione_1 = hashset![];
+        let word_cells: Vec<&CrosswordCell> = self.words[set_1 - 1].iter().collect();
+        //dbg!(&word_cells);
+        let f = found.get(&(set_1 - 1)).unwrap();
+        for word in f.as_ref() {
+            let s = self.get_common_letters_between_words(&word_cells, word, intersection)?;
+            per_riduzione_1.insert(s);
+        }
+
+        let mut per_riduzione_2 = hashset![];
+        let word_cells: Vec<&CrosswordCell> = self.words[set_2 - 1].iter().collect();
+        //dbg!(&word_cells);
+        let f = found.get(&(set_2 - 1)).unwrap();
+        for word in f.as_ref() {
+            let s = self.get_common_letters_between_words(&word_cells, word, intersection)?;
+            per_riduzione_2.insert(s);
+        }
+
+        let intersezione = per_riduzione_1.intersection(per_riduzione_2);
+        Ok(intersezione)
+    }
+
+    /// Riduce l'insieme delle parole trovate in base alle lettere comuni
+    /// Esempio: la parola comune è "AB", le parole trovate sono ["ABC", "ABD", "ACD", "BCD"]
+    /// La riduzione restituisce ["ABC", "ABD"] perché contengono entrambe le lettere "A" e "B"
+    ///
+    /// # Arguments
+    /// * `mapped` - Un riferimento a un insieme di stringhe con le lettere comuni
+    /// * `words` - Un riferimento a un vettore di parole trovate.
+    ///
+    /// # Returns
+    /// Un `Vec` di str con le parole ridotte che contengono tutte le lettere comuni
+    /// Nota: prima versione sequenziale (non usata)
+    pub fn reduce<'a>(&self, mapped: &HashSet<String>, words: Rc<Vec<&'a str>>) -> Vec<&'a str> {
+        let mut risultati = HashSet::new(); // Usa HashSet per evitare duplicati
+
+        for word in mapped {
+            let match_set: HashSet<char> = word.chars().collect();
+            let res: Vec<&str> = words
+                .iter()
+                .filter(|s| {
+                    let s_set: HashSet<char> = s.chars().collect();
+                    match_set.is_subset(&s_set)
+                })
+                .cloned()
+                .collect();
+            risultati.extend(res); // extend automaticamente evita duplicati
+        }
+
+        risultati.into_iter().collect() // Converte HashSet in Vec
+    }
+
+    /// Riduce l'insieme delle parole trovate in base alle lettere comuni in modo parallelo.
+    /// Esempio: la parola comune è "AB", le parole trovate sono ["ABC", "ABD", "ACD", "BCD"]
+    /// La riduzione restituisce ["ABC", "ABD"] perché contengono entrambe le lettere "A" e "B"
+    ///
+    /// # Arguments
+    /// * `mapped` - Un riferimento a un insieme di stringhe con le lettere comuni
+    /// * `words` - Un riferimento a un vettore di parole trovate.
+    ///
+    /// # Returns
+    /// Un `Vec` di str con le parole ridotte che contengono tutte le lettere comuni
+    pub fn reduce_fast<'a>(
+        &self,
+        mapped: &HashSet<String>,
+        words: Rc<Vec<&'a str>>,
+    ) -> Vec<&'a str> {
+        let word_char_sets: HashMap<&str, HashSet<char>> =
+            words.iter().map(|&s| (s, s.chars().collect())).collect();
+
+        let mut risultati = HashSet::new(); // Usa HashSet per evitare duplicati
+
+        for match_str in mapped {
+            let match_set: HashSet<char> = match_str.chars().collect();
+            for (&candidate, candidate_set) in &word_char_sets {
+                if match_set.is_subset(candidate_set) {
+                    risultati.insert(candidate); // insert automaticamente evita duplicati
+                }
+            }
+        }
+
+        risultati.into_iter().collect() // Converte HashSet in Vec
+    }
+
+    /// Cerca le parole nel dizionario che corrispondono alla maschera in words
+    /// Esempio: la maschera è "ABCA", il dizionario contiene ["ABLA", "ACMA", "AXLE", "BANE"]
+    /// La funzione restituisce ["ABLA", "AXLA"] perché corrispondono alla maschera.
+    ///
+    /// # Arguments
+    /// * `words` - Un slice di parole da cercare nel dizionario
+    /// * `dictionary` - Un riferimento al dizionario da cui cercare le parole
+    ///
+    /// # Returns
+    /// Una tupla contenente due HashMap:
+    /// - La prima HashMap mappa gli indici delle parole a una tupla contenente un vettore di byte e un booleano
+    /// - La seconda HashMap mappa gli indici delle parole a un Rc<Vec<&str>>
+    fn find_words_with_mask<'a>(
+        &self,
+        words: &[Word],
+        dictionary: &'a Dictionary,
+    ) -> (
+        HashMap<usize, (Vec<u8>, bool)>,
+        HashMap<usize, Rc<Vec<&'a str>>>,
+    ) {
+        let mut letters_set = hashmap![];
+        let mut found = hashmap![];
+
         words.iter().enumerate().for_each(|(index, word)| {
             let found_words = dictionary
-                .find_words_with_constraints_par(&word.as_mask(&self.grid)) // parallelo
+                .find_words_with_constraints_par(&word.as_mask(&self.grid))
                 .unwrap();
 
             println!("=================");
             println!("[{}] - found words: {}", index + 1, &found_words.len());
-            founds.insert(index, Rc::new(found_words));
+            found.insert(index, Rc::new(found_words));
 
-            let cells = self.get_cells_from_word(&word);
+            let cells = self.get_cells_from_word(word);
 
             // prendi tutti i numeri da cells
             let numbers: Vec<u8> = cells.iter().map(|&cell| cell.number.unwrap()).collect();
@@ -708,8 +960,21 @@ impl Crossword {
             println!("Numbers: {:?}", &numbers);
             letters_set.insert(index + 1, (numbers, false));
         });
-       
-        // Calcola l'intersezione tra gli insiemi di numeri
+
+        (letters_set, found)
+    }
+
+    /// Calcola le intersezioni tra gli insiemi di numeri
+    ///
+    /// # Arguments
+    /// * `letters_set` - Un HashMap contenente gli insiemi di numeri
+    ///
+    /// # Returns
+    /// * `Vec<((usize, usize), HashSet<u8>)>` - Un vettore di tuple contenenti gli indici delle parole e l'insieme di numeri in comune
+    fn calcola_intersezioni(
+        &self,
+        letters_set: &HashMap<usize, (Vec<u8>, bool)>,
+    ) -> Vec<((usize, usize), HashSet<u8>)> {
         let keys: Vec<_> = letters_set.keys().cloned().collect();
 
         // Precalcola tutte le coppie di indici
@@ -718,14 +983,14 @@ impl Crossword {
             .collect();
 
         // Parallelizza il calcolo delle intersezioni
-        let mut intersections: Vec<((usize, usize), HashSet<u8>)> = pairs
+        let mut intersections: Vec<((usize, usize), im::HashSet<u8>)> = pairs
             .into_par_iter()
             .map(|(i, j)| {
                 let k1 = keys[i];
                 let k2 = keys[j];
                 let v1 = &letters_set[&k1].0;
                 let v2 = &letters_set[&k2].0;
-                let intersection: HashSet<u8> =
+                let intersection: im::HashSet<u8> =
                     v1.iter().copied().filter(|x| v2.contains(x)).collect();
                 ((k1, k2), intersection)
             })
@@ -734,52 +999,8 @@ impl Crossword {
 
         // ordina result per la lunghezza del value (le lettere comuni)
         intersections.sort_by_key(|(_, intersection)| std::cmp::Reverse(intersection.len()));
-        for ((k1, k2), intersection) in &intersections {
-            println!("Intersezione tra {} e {}: {:?}", k1, k2, intersection);
-        }
 
-        // A titolo di mero esempio:
-        // Prendiamo la word in words corrispondente agli indici k1 e k2 del
-        // primo elemento di intersections
-        let (k1, k2) = intersections[0].0;
-        let word1 = &self.words[k1 - 1];
-        let word2 = &self.words[k2 - 1];
-        println!("================");
-        println!("Word1 {}: {:?}", k1, word1);
-        println!("================");
-        println!("Word2 {}: {:?}", k2, word2);
-
-        println!("================");
-        let primi_due: Vec<&str> = founds
-            .get(&(k1 - 1))
-            .map(|rc_vec| rc_vec.iter().take(2).cloned().collect::<Vec<&str>>())
-            .unwrap_or_default();
-
-        println!("Parole {}: [{:?}]", k1, primi_due);
-
-        println!("================");
-        let primi_due: Vec<&str> = founds
-            .get(&(k2 - 1))
-            .map(|rc_vec| rc_vec.iter().take(2).cloned().collect::<Vec<&str>>())
-            .unwrap_or_default();
-
-        println!("Parole {}: [{:?}]", k2, primi_due);
-        println!("Intersezione: {:?}", intersections[0].1);
-
-        let word_cells: Vec<&CrosswordCell> = self.words[k2 - 1].iter().collect();
-        dbg!(&word_cells);
-        dbg!(&primi_due[0]);
-        let map_letters = self.join(&word_cells, primi_due[0]);
-        println!("================");
-        println!("Mapping: {:?}", map_letters);
-        // Estraggo adesso le lettere in intersezione da map_letters
-        for letter in &intersections[0].1 {
-            println!(
-                "Lettera: {}",
-                &map_letters.as_ref().unwrap().get(letter).unwrap()
-            );
-        }
-        Ok(())
+        intersections
     }
 
     // Pre-popolamento da lettere fisse
@@ -792,11 +1013,11 @@ impl Crossword {
                 if let (Some(letter), Some(num)) = (cell.letter, cell.number) {
                     if let Some(existing) = mapping.get(&num) {
                         if *existing != letter {
-                            panic!("Conflitto nella lettera assegnata al numero {}", num);
+                            panic!("Conflitto nella lettera assegnata al numero {num}");
                         }
                     } else {
                         if used.contains(&letter) {
-                            panic!("Lettera '{}' già usata per un altro numero!", letter);
+                            panic!("Lettera '{letter}' già usata per un altro numero!");
                         }
                         mapping = mapping.update(num, letter);
                         used = used.update(letter);
