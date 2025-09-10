@@ -8,6 +8,8 @@ pub enum Direction {
 }
 
 /// # Word - Struttura che rappresenta una parola nel cruciverba
+/// con le coordinate riga-colonna delle celle che la compongono
+/// e la direzione (orizzontale o verticale).
 #[derive(Debug, Clone)]
 pub struct Word {
     pub direction: Direction,

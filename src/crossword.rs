@@ -624,12 +624,12 @@ impl Crossword {
         words
     }
 
-    /// Converte le parole estratte in celle con le loro coordinate e valore e
+    /// Converte le parole estratte in CrosswordCells con le loro coordinate e valore e
     /// le assegna a self.words.
     ///
     /// # Arguments
     /// * `words` - Un slice di `Word` da convertire.
-    fn convert_to_words(&mut self, words: &[Word]) {
+    pub fn convert_to_crossword_cells(&mut self, words: &[Word]) {
         self.words = words
             .iter()
             .map(|word| {
@@ -639,29 +639,6 @@ impl Crossword {
                     .collect::<Vec<CrosswordCell>>()
             })
             .collect();
-    }
-
-    /// Stampa le parole estratte per il debug
-    /// Questa funzione stampa le parole estratte dal cruciverba per scopi di debug.
-    /// Ogni parola viene stampata con il suo indice, direzione (orizzontale o verticale),
-    /// lunghezza, testo della parola e le coordinate delle celle che la compongono.
-    ///
-    /// # Arguments
-    /// * `words` - Un slice di `Word` da stampare.
-    fn debug_print_words(&self, words: &[Word]) {
-        for (idx, w) in words.iter().enumerate() {
-            let dir = match w.direction {
-                Direction::Horizontal => "H",
-                Direction::Vertical => "V",
-            };
-            let txt = w.as_string(&self.grid);
-            println!(
-                "#{idx} {dir} len={} {} cells={:?}",
-                w.cells.len(),
-                txt,
-                w.cells
-            );
-        }
     }
 
     /// Risolve con map e riduzioni il cruciverba.
@@ -678,7 +655,7 @@ impl Crossword {
         let words = self.extract_words();
         info!("Words: {}", words.len());
 
-        self.convert_to_words(&words);
+        self.convert_to_crossword_cells(&words);
 
         words.iter().enumerate().for_each(|(index, word)| {
             println!(
@@ -689,10 +666,10 @@ impl Crossword {
             );
         });
 
-        // Cerca le parole nel dizionario che corrispondono alla maschera in words
+        // Cerca le parole nel dizionario che corrispondono alla maschera ricavata da words
         let (word_set, mut found) = self.find_words_with_mask(&words, dictionary);
 
-        // Calcola l'intersezione tra gli insiemi di numeri
+        // Calcola l'intersezione tra gli insiemi di numeri corrispondenti alle lettere
         let intersections = self.calculate_intersections(&word_set);
         for ((k1, k2), intersection) in &intersections {
             println!("Intersezione tra {k1} e {k2}: {intersection:?}");
@@ -705,13 +682,15 @@ impl Crossword {
             if mapped.is_empty() {
                 continue;
             }
-            let riduzione_1 = self.reduce_fast(&mapped, found.get(&(k1 - 1)).unwrap().clone());
-            let riduzione_2 = self.reduce_fast(&mapped, found.get(&(k2 - 1)).unwrap().clone());
+            let reduction_1 =
+                self.reduce_fast(&mapped, found.get(&(k1 - 1)).unwrap().clone(), *k1 - 1);
+            let reduction_2 =
+                self.reduce_fast(&mapped, found.get(&(k2 - 1)).unwrap().clone(), *k2 - 1);
 
             #[cfg(debug_assertions)]
             {
-                println!("Mapping riduzione [{k1}]: {riduzione_1:?}");
-                println!("Mapping riduzione [{k2}]: {riduzione_2:?}");
+                println!("Mapping riduzione [{k1}]: {reduction_1:?}");
+                println!("Mapping riduzione [{k2}]: {reduction_2:?}");
 
                 println!(
                     "{} [{k1}] => {:?}",
@@ -723,12 +702,12 @@ impl Crossword {
                     "BEFORE REDUX: FOUND".green(),
                     found.get(&(k2 - 1)).unwrap()
                 );
-                println!("{}: {:?}", "RIDUZIONE_1".blue(), riduzione_1);
-                println!("{}: {:?}", "RIDUZIONE_2".blue(), riduzione_2);
+                println!("{}: {:?}", "RIDUZIONE_1".blue(), reduction_1);
+                println!("{}: {:?}", "RIDUZIONE_2".blue(), reduction_2);
             }
 
-            found.insert(k1 - 1, Rc::new(riduzione_1));
-            found.insert(k2 - 1, Rc::new(riduzione_2));
+            found.insert(k1 - 1, Rc::new(reduction_1));
+            found.insert(k2 - 1, Rc::new(reduction_2));
 
             #[cfg(debug_assertions)]
             {
@@ -861,36 +840,6 @@ impl Crossword {
         Ok(intersezione)
     }
 
-    /// Riduce l'insieme delle parole trovate in base alle lettere comuni
-    /// Esempio: la parola comune è "AB", le parole trovate sono ["ABC", "ABD", "ACD", "BCD"]
-    /// La riduzione restituisce ["ABC", "ABD"] perché contengono entrambe le lettere "A" e "B"
-    ///
-    /// # Arguments
-    /// * `mapped` - Un riferimento a un insieme di stringhe con le lettere comuni
-    /// * `words` - Un riferimento a un vettore di parole trovate.
-    ///
-    /// # Returns
-    /// Un `Vec` di str con le parole ridotte che contengono tutte le lettere comuni
-    /// Nota: prima versione sequenziale (non usata)
-    pub fn reduce<'a>(&self, mapped: &HashSet<String>, words: Rc<Vec<&'a str>>) -> Vec<&'a str> {
-        let mut risultati = HashSet::new(); // Usa HashSet per evitare duplicati
-
-        for word in mapped {
-            let match_set: HashSet<char> = word.chars().collect();
-            let res: Vec<&str> = words
-                .iter()
-                .filter(|s| {
-                    let s_set: HashSet<char> = s.chars().collect();
-                    match_set.is_subset(&s_set)
-                })
-                .cloned()
-                .collect();
-            risultati.extend(res); // extend automaticamente evita duplicati
-        }
-
-        risultati.into_iter().collect() // Converte HashSet in Vec
-    }
-
     /// Riduce l'insieme delle parole trovate in base alle lettere comuni in modo parallelo.
     /// Esempio: la parola comune è "AB", le parole trovate sono ["ABC", "ABD", "ACD", "BCD"]
     /// La riduzione restituisce ["ABC", "ABD"] perché contengono entrambe le lettere "A" e "B"
@@ -898,6 +847,7 @@ impl Crossword {
     /// # Arguments
     /// * `mapped` - Un riferimento a un insieme di stringhe con le lettere comuni
     /// * `words` - Un riferimento a un vettore di parole trovate.
+    /// * `word_index` - L'indice della parola corrente
     ///
     /// # Returns
     /// Un `Vec` di str con le parole ridotte che contengono tutte le lettere comuni
@@ -905,24 +855,49 @@ impl Crossword {
         &self,
         mapped: &HashSet<String>,
         words: Rc<Vec<&'a str>>,
+        word_index: usize,
     ) -> Vec<&'a str> {
         let word_char_sets: HashMap<&str, HashSet<char>> =
             words.iter().map(|&s| (s, s.chars().collect())).collect();
 
-        let mut risultati = HashSet::new(); // Usa HashSet per evitare duplicati
+        let mut results = HashSet::new(); // Usa HashSet per evitare duplicati
 
         for match_str in mapped {
             let match_set: HashSet<char> = match_str.chars().collect();
             for (&candidate, candidate_set) in &word_char_sets {
                 if match_set.is_subset(candidate_set) {
-                    risultati.insert(candidate); // insert automaticamente evita duplicati
+                    // Applichiamo un vincolo aggiuntivo:
+                    // se una cella corrispondente della parola è tra le lettere provviste iniziali
+                    // ed è diversa, scarta la parola.
+                    let mut skip = false;
+                    // Prendiamo la parola in griglia con index word_index
+                    let word_cells: Vec<&CrosswordCell> = self.words[word_index].iter().collect();
+                    // crea una map tra lo zip tra word_cells.number e candidate.chars()
+                    let candidate_map: HashMap<u8, char> = word_cells
+                        .iter()
+                        .zip(candidate.chars())
+                        .map(|(cell, ch)| (cell.number.expect("Cella senza numero"), ch))
+                        .collect();
+
+                    // verifica se una delle lettere fornite è in candidate_map e se è diversa
+                    for (num, let_prov) in &self.provided_letters {
+                        if let Some(&let_cand) = candidate_map.get(num)
+                            && *let_prov != let_cand.to_ascii_uppercase()
+                        {
+                            skip = true;
+                            break;
+                        }
+                    }
+                    if skip {
+                        continue;
+                    }
+                    results.insert(candidate); // insert automaticamente evita duplicati
                 }
             }
         }
 
-        risultati.into_iter().collect() // Converte HashSet in Vec
+        results.into_iter().collect() // Converte HashSet in Vec
     }
-
 
     /// Cerca le parole nel dizionario che corrispondono alla maschera in words
     /// Esempio: la maschera è "ABCA", il dizionario contiene ["ABLA", "ACMA", "AXLE", "BANE"]
@@ -934,8 +909,17 @@ impl Crossword {
     ///
     /// # Returns
     /// Una tupla contenente due HashMap:
-    /// - La prima HashMap mappa gli indici delle parole a una tupla contenente un vettore di numeri (u8)
-    /// - La seconda HashMap mappa gli indici delle parole a un Rc<Vec<&str>>
+    /// - La prima HashMap mappa gli indici delle parole a un vettore di numeri (u8) che compongono
+    ///   la parola da cercare.
+    /// - La seconda HashMap mappa gli indici delle parole a un Rc<Vec<&str>> di parole trovate
+    ///   con la maschera ricavata della word (es: 8,1,7) -> "ABC", (1,2,1) -> "ABA" e cosi via.
+    ///
+    /// Ad esempio:
+    /// letter_set = {12: [8, 1, 7], 49: [11, 5, 1, 5, 14, 9, 10, 8], ...} dove 12 è l'indice
+    /// della parola da trovare (3 lettere) e [8, 1, 7] sono i numeri che compongono la parola
+    /// nello schema del cruciverba.
+    /// found: {12: [le parole di 3 lettere che corrispondono a una maschera "ABC", .]
+    /// perchè (8,1,7) -> "ABC"
     fn find_words_with_mask<'a>(
         &self,
         words: &[Word],
@@ -945,6 +929,7 @@ impl Crossword {
         let mut found = hashmap![];
 
         words.iter().enumerate().for_each(|(index, word)| {
+            // Cerca le parole nel dizionario che corrispondono alla maschera
             let found_words = dictionary
                 .find_words_with_constraints_par(&word.as_mask(&self.grid))
                 .unwrap();
@@ -955,7 +940,8 @@ impl Crossword {
 
             let cells = self.get_cells_from_word(word);
 
-            // prendi tutti i numeri da cells
+            // prendi tutti i numeri da cells che compongono la parola
+            // da scoprire nel cruciverba.
             let numbers: Vec<u8> = cells.iter().map(|&cell| cell.number.unwrap()).collect();
 
             // stampa a video i numeri
@@ -969,13 +955,13 @@ impl Crossword {
     /// Calcola le intersezioni tra gli insiemi di numeri
     /// Esempio:
     /// dato letters_set = {
-    ///     1: ([1, 2, 3], false),
-    ///     2: ([2, 3, 4], false),
-    ///     3: ([3, 4, 5], false)
+    ///     1: [1, 2, 3],
+    ///     2: [2, 3, 4],
+    ///     3: [3, 4, 5],
     /// }
     /// ritorna:
     /// [
-    ///   ((1, 2), {2, 3}),
+    ///   ((1, 2), {2, 3}), dove 1,2 sono gli indici degli insiemi intersecati e {2,3} sono i numeri in comune
     ///   ((1, 3), {3}),
     ///   ((2, 3), {3, 4})
     /// ]
