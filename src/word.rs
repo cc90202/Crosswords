@@ -79,6 +79,7 @@ impl Word {
 /// Vista indicizzabile di una parola:
 /// - Bytes per ASCII (velocissima, O(1))
 /// - Vec<char> per Unicode (O(1) dopo la costruzione una tantum)
+///
 /// Usata in Dictionary::check_pattern_fast() per evitare di usare chars().nth()
 /// che ha complessità (O(n))
 pub enum WordView<'a> {

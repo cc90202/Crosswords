@@ -57,6 +57,7 @@ impl Dictionary {
     ///
     /// # Returns
     /// * `Result<Vec<String>, Box<dyn Error>>` - Un vettore di stringhe che corrispondono ai vincoli specificati.
+    /// 
     /// Nota: non usata, solo per benchmark.
     pub fn find_words_with_constraints(
         &self,

@@ -166,6 +166,10 @@ pub struct Crossword {
     assigned: HashMap<u8, char>, // Lettere assegnate al numero durante la risoluzione.
 }
 
+// Sposta questi alias dopo gli import, prima della definizione delle struct
+type HashMapLettersSet = HashMap<usize, Vec<u8>>;
+type HashMapFoundWords<'a> = HashMap<usize, Rc<Vec<&'a str>>>;
+
 impl fmt::Display for Crossword {
     /// Formatta il cruciverba per la visualizzazione
     ///
@@ -221,7 +225,7 @@ impl Crossword {
             return Err(format!(
                 "Il numero di righe deve essere tra {CROSSWORDS_MIN_ROW} e {CROSSWORDS_MAX_ROW}"
             )
-                .into());
+            .into());
         }
         self.rows = rows;
         Ok(())
@@ -248,7 +252,7 @@ impl Crossword {
             return Err(format!(
                 "Il numero di colonne deve essere tra {CROSSWORDS_MIN_ROW} e {CROSSWORDS_MAX_ROW}"
             )
-                .into());
+            .into());
         }
         self.cols = cols;
         Ok(())
@@ -374,7 +378,7 @@ impl Crossword {
                                 tok,
                                 line_idx + 1
                             )
-                                .into());
+                            .into());
                         }
                         if digits.is_empty() {
                             return Err(format!(
@@ -382,7 +386,7 @@ impl Crossword {
                                 tok,
                                 line_idx + 1
                             )
-                                .into());
+                            .into());
                         }
                         let number: u8 = digits.parse().map_err(|_| {
                             format!("Numero fuori range in '{}' (riga {})", tok, line_idx + 1)
@@ -417,7 +421,7 @@ impl Crossword {
                         cols,
                         cells_row.len()
                     )
-                        .into());
+                    .into());
                 }
             } else {
                 expected_cols = Some(cells_row.len());
@@ -919,6 +923,7 @@ impl Crossword {
         risultati.into_iter().collect() // Converte HashSet in Vec
     }
 
+
     /// Cerca le parole nel dizionario che corrispondono alla maschera in words
     /// Esempio: la maschera è "ABCA", il dizionario contiene ["ABLA", "ACMA", "AXLE", "BANE"]
     /// La funzione restituisce ["ABLA", "AXLA"] perché corrispondono alla maschera.
@@ -929,16 +934,13 @@ impl Crossword {
     ///
     /// # Returns
     /// Una tupla contenente due HashMap:
-    /// - La prima HashMap mappa gli indici delle parole a una tupla contenente un vettore di byte e un booleano
+    /// - La prima HashMap mappa gli indici delle parole a una tupla contenente un vettore di numeri (u8)
     /// - La seconda HashMap mappa gli indici delle parole a un Rc<Vec<&str>>
     fn find_words_with_mask<'a>(
         &self,
         words: &[Word],
         dictionary: &'a Dictionary,
-    ) -> (
-        HashMap<usize, Vec<u8>>,
-        HashMap<usize, Rc<Vec<&'a str>>>,
-    ) {
+    ) -> (HashMapLettersSet, HashMapFoundWords<'a>) {
         let mut letters_set = hashmap![];
         let mut found = hashmap![];
 
@@ -1014,7 +1016,6 @@ impl Crossword {
         intersections
     }
 }
-
 
 #[cfg(test)]
 mod tests {
