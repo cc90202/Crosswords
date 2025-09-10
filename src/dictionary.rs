@@ -57,6 +57,7 @@ impl Dictionary {
     ///
     /// # Returns
     /// * `Result<Vec<String>, Box<dyn Error>>` - Un vettore di stringhe che corrispondono ai vincoli specificati.
+    /// Nota: non usata, solo per benchmark.
     pub fn find_words_with_constraints(
         &self,
         constraint: &str,
@@ -79,7 +80,14 @@ impl Dictionary {
         Ok(found_words)
     }
 
-    /// Variante parallela con Rayon di find_words_with_constraints (Unicode-safe).
+    /// Cerca una parola nel dizionario con i vincoli specificati usando il parallelismo.
+    /// I vincoli sono rappresentati da maschere come "ABCA".
+    ///
+    /// # Arguments
+    /// * `constraint` - La stringa di vincoli da utilizzare per la ricerca.
+    ///
+    /// # Returns
+    /// * `Result<Vec<String>, Box<dyn Error>>` - Un vettore di stringhe che corrispondono ai vincoli specificati.
     pub fn find_words_with_constraints_par(
         &self,
         constraint: &str,

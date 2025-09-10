@@ -221,7 +221,7 @@ impl Crossword {
             return Err(format!(
                 "Il numero di righe deve essere tra {CROSSWORDS_MIN_ROW} e {CROSSWORDS_MAX_ROW}"
             )
-            .into());
+                .into());
         }
         self.rows = rows;
         Ok(())
@@ -248,7 +248,7 @@ impl Crossword {
             return Err(format!(
                 "Il numero di colonne deve essere tra {CROSSWORDS_MIN_ROW} e {CROSSWORDS_MAX_ROW}"
             )
-            .into());
+                .into());
         }
         self.cols = cols;
         Ok(())
@@ -374,7 +374,7 @@ impl Crossword {
                                 tok,
                                 line_idx + 1
                             )
-                            .into());
+                                .into());
                         }
                         if digits.is_empty() {
                             return Err(format!(
@@ -382,7 +382,7 @@ impl Crossword {
                                 tok,
                                 line_idx + 1
                             )
-                            .into());
+                                .into());
                         }
                         let number: u8 = digits.parse().map_err(|_| {
                             format!("Numero fuori range in '{}' (riga {})", tok, line_idx + 1)
@@ -417,7 +417,7 @@ impl Crossword {
                         cols,
                         cells_row.len()
                     )
-                    .into());
+                        .into());
                 }
             } else {
                 expected_cols = Some(cells_row.len());
@@ -689,7 +689,7 @@ impl Crossword {
         let (word_set, mut found) = self.find_words_with_mask(&words, dictionary);
 
         // Calcola l'intersezione tra gli insiemi di numeri
-        let intersections = self.calcola_intersezioni(&word_set);
+        let intersections = self.calculate_intersections(&word_set);
         for ((k1, k2), intersection) in &intersections {
             println!("Intersezione tra {k1} e {k2}: {intersection:?}");
         }
@@ -936,7 +936,7 @@ impl Crossword {
         words: &[Word],
         dictionary: &'a Dictionary,
     ) -> (
-        HashMap<usize, (Vec<u8>, bool)>,
+        HashMap<usize, Vec<u8>>,
         HashMap<usize, Rc<Vec<&'a str>>>,
     ) {
         let mut letters_set = hashmap![];
@@ -958,22 +958,33 @@ impl Crossword {
 
             // stampa a video i numeri
             println!("Numbers: {:?}", &numbers);
-            letters_set.insert(index + 1, (numbers, false));
+            letters_set.insert(index + 1, numbers);
         });
 
         (letters_set, found)
     }
 
     /// Calcola le intersezioni tra gli insiemi di numeri
-    ///
+    /// Esempio:
+    /// dato letters_set = {
+    ///     1: ([1, 2, 3], false),
+    ///     2: ([2, 3, 4], false),
+    ///     3: ([3, 4, 5], false)
+    /// }
+    /// ritorna:
+    /// [
+    ///   ((1, 2), {2, 3}),
+    ///   ((1, 3), {3}),
+    ///   ((2, 3), {3, 4})
+    /// ]
     /// # Arguments
     /// * `letters_set` - Un HashMap contenente gli insiemi di numeri
     ///
     /// # Returns
     /// * `Vec<((usize, usize), HashSet<u8>)>` - Un vettore di tuple contenenti gli indici delle parole e l'insieme di numeri in comune
-    fn calcola_intersezioni(
+    fn calculate_intersections(
         &self,
-        letters_set: &HashMap<usize, (Vec<u8>, bool)>,
+        letters_set: &HashMap<usize, Vec<u8>>,
     ) -> Vec<((usize, usize), HashSet<u8>)> {
         let keys: Vec<_> = letters_set.keys().cloned().collect();
 
@@ -988,8 +999,8 @@ impl Crossword {
             .map(|(i, j)| {
                 let k1 = keys[i];
                 let k2 = keys[j];
-                let v1 = &letters_set[&k1].0;
-                let v2 = &letters_set[&k2].0;
+                let v1 = &letters_set[&k1];
+                let v2 = &letters_set[&k2];
                 let intersection: im::HashSet<u8> =
                     v1.iter().copied().filter(|x| v2.contains(x)).collect();
                 ((k1, k2), intersection)
@@ -1002,32 +1013,8 @@ impl Crossword {
 
         intersections
     }
-
-    // Pre-popolamento da lettere fisse
-    fn prefill(&self) -> (HashMap<u8, char>, HashSet<char>) {
-        let mut mapping: HashMap<u8, char> = HashMap::new();
-        let mut used: HashSet<char> = HashSet::new();
-
-        for word in &self.words {
-            for cell in word {
-                if let (Some(letter), Some(num)) = (cell.letter, cell.number) {
-                    if let Some(existing) = mapping.get(&num) {
-                        if *existing != letter {
-                            panic!("Conflitto nella lettera assegnata al numero {num}");
-                        }
-                    } else {
-                        if used.contains(&letter) {
-                            panic!("Lettera '{letter}' già usata per un altro numero!");
-                        }
-                        mapping = mapping.update(num, letter);
-                        used = used.update(letter);
-                    }
-                }
-            }
-        }
-        (mapping, used)
-    }
 }
+
 
 #[cfg(test)]
 mod tests {
