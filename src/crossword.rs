@@ -603,7 +603,7 @@ impl Crossword {
     ///
     /// # Arguments
     /// * `words` - Un slice di `Word` da convertire.
-    pub fn convert_to_crossword_cells(&mut self, words: &[Word]) {
+    fn convert_to_crossword_cells(&mut self, words: &[Word]) {
         self.words = words
             .iter()
             .map(|word| {
@@ -834,7 +834,7 @@ impl Crossword {
     ///
     /// # Returns
     /// Un `Vec` di str con le parole ridotte che contengono tutte le lettere comuni
-    pub fn reduce_fast<'a>(
+    fn reduce_fast<'a>(
         &self,
         mapped: &HashSet<String>,
         words: Rc<Vec<&'a str>>,
