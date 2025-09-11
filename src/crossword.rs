@@ -113,7 +113,6 @@ impl fmt::Display for OptionalChar {
         if let Some(c) = self.0 {
             write!(f, "{c}")
         } else {
-            // Nessun carattere: stampiamo stringa vuota
             Ok(())
         }
     }
@@ -155,15 +154,13 @@ pub fn ask_dimension(label: &str, theme: &ColorfulTheme) -> Result<usize, String
 /// la griglia di celle e le lettere fornite inizialmente.
 /// Le dimensioni sono limitate tra `CROSSWORDS_MIN_ROW`
 /// e `CROSSWORDS_MAX_ROW`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Crossword {
     rows: usize,
     cols: usize,
     grid: Vec<Vec<CrosswordCell>>,
     words: Vec<Vec<CrosswordCell>>,
     provided_letters: Vec<(u8, char)>, // Numeri e lettere fornite inizialmente
-    //solutions: Vec<HashMap<u8, char>>, // raccoglie tutte le soluzioni
-    assigned: HashMap<u8, char>, // Lettere assegnate al numero durante la risoluzione.
 }
 
 // Sposta questi alias dopo gli import, prima della definizione delle struct
@@ -194,20 +191,6 @@ impl fmt::Display for Crossword {
             writeln!(f)?;
         }
         writeln!(f, "{}", "-".repeat(sep_len))
-    }
-}
-
-impl Default for Crossword {
-    fn default() -> Self {
-        Self {
-            rows: 0,
-            cols: 0,
-            grid: vec![],
-            words: vec![],
-            provided_letters: vec![],
-            //solutions: vec![],
-            assigned: HashMap::new(),
-        }
     }
 }
 
@@ -441,10 +424,6 @@ impl Crossword {
         Ok(())
     }
 
-    // pub fn get_solutions(&self) -> Vec<HashMap<u8, char>> {
-    //     self.solutions.clone()
-    // }
-
     /// Riempie il numero con la lettera corrispondente
     ///
     /// # Arguments
@@ -526,11 +505,6 @@ impl Crossword {
         }
 
         self.provided_letters = provided.clone(); // clone di pochissimi elementi
-        // Copia le lettere fornite in assigned
-        self.provided_letters.iter().for_each(|(number, letter)| {
-            //dbg!(number);
-            self.assigned = self.assigned.update(*number, *letter);
-        });
         Ok(())
     }
 
@@ -657,28 +631,37 @@ impl Crossword {
 
         self.convert_to_crossword_cells(&words);
 
-        words.iter().enumerate().for_each(|(index, word)| {
-            println!(
-                "{}: {} - {:?}",
-                index + 1,
-                word.as_string(&self.grid),
-                word.as_mask(&self.grid)
-            );
-        });
+        #[cfg(debug_assertions)]
+        {
+            words.iter().enumerate().for_each(|(index, word)| {
+                println!(
+                    "{}: {} - {:?}",
+                    index + 1,
+                    word.as_string(&self.grid),
+                    word.as_mask(&self.grid)
+                );
+            });
+        }
 
         // Cerca le parole nel dizionario che corrispondono alla maschera ricavata da words
         let (word_set, mut found) = self.find_words_with_mask(&words, dictionary);
 
         // Calcola l'intersezione tra gli insiemi di numeri corrispondenti alle lettere
         let intersections = self.calculate_intersections(&word_set);
-        for ((k1, k2), intersection) in &intersections {
-            println!("Intersezione tra {k1} e {k2}: {intersection:?}");
+        #[cfg(debug_assertions)]
+        {
+            for ((k1, k2), intersection) in &intersections {
+                println!("Intersezione tra {k1} e {k2}: {intersection:?}");
+            }
         }
 
         for ((k1, k2), intersection) in &intersections {
-            println!("==== Mapping di {k1} e {k2}");
             let mapped = self.mapping(*k1, *k2, intersection, &found)?;
-            println!("Token comune: {mapped:?}");
+            #[cfg(debug_assertions)]
+            {
+                println!("==== Mapping di {k1} e {k2}, lettere comuni {mapped:?}");
+            }
+
             if mapped.is_empty() {
                 continue;
             }
@@ -737,10 +720,10 @@ impl Crossword {
 
         for (index, item) in found {
             if item.len() == 1 {
-                println!("{} [{}] => {:?}", "FOUND".green(), index + 1, item);
+                //println!("{} [{}] => {:?}", "FOUND".green(), index + 1, item);
                 self.fill_grid_with_found(item[0], index)?;
             } else {
-                println!("\t{} [{}] => {:?}", "FOUND".yellow(), index + 1, item);
+                //println!("\t{} [{}] => {:?}", "FOUND".yellow(), index + 1, item);
             }
         }
 
@@ -933,9 +916,12 @@ impl Crossword {
             let found_words = dictionary
                 .find_words_with_constraints_par(&word.as_mask(&self.grid))
                 .unwrap();
+            #[cfg(debug_assertions)]
+            {
+                println!("=================");
+                println!("[{}] - found words: {}", index + 1, &found_words.len());
+            }
 
-            println!("=================");
-            println!("[{}] - found words: {}", index + 1, &found_words.len());
             found.insert(index, Rc::new(found_words));
 
             let cells = self.get_cells_from_word(word);
@@ -944,8 +930,11 @@ impl Crossword {
             // da scoprire nel cruciverba.
             let numbers: Vec<u8> = cells.iter().map(|&cell| cell.number.unwrap()).collect();
 
-            // stampa a video i numeri
-            println!("Numbers: {:?}", &numbers);
+            #[cfg(debug_assertions)]
+            {
+                println!("Numbers: {:?}", &numbers);
+            }
+
             letters_set.insert(index + 1, numbers);
         });
 
@@ -998,7 +987,6 @@ impl Crossword {
 
         // ordina result per la lunghezza del value (le lettere comuni)
         intersections.sort_by_key(|(_, intersection)| std::cmp::Reverse(intersection.len()));
-
         intersections
     }
 }
