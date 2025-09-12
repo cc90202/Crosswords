@@ -53,7 +53,7 @@ impl Rules {
                 });
             }
         }
-        // dbg!(&self.rules);
+
         Ok(())
     }
 }

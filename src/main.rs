@@ -1,6 +1,6 @@
 use dialoguer::Confirm;
 use dialoguer::theme::ColorfulTheme;
-use tracing::info;
+use tracing::{info, warn};
 use tracing_subscriber::{EnvFilter, layer::SubscriberExt, util::SubscriberInitExt};
 mod constants;
 pub mod crossword;
@@ -73,7 +73,39 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     println!("{crossword}");
-    crossword.solve(&dictionary)?;
+
+    loop {
+        crossword.solve(&dictionary)?;
+
+        let unresolved = crossword.get_unresolved_cells();
+        if !unresolved.is_empty() {
+            unresolved.iter().for_each(|cell| {
+                warn!("Cella non risolta: [{}]", cell.number.unwrap());
+            });
+        }
+
+        // Chiedi se lo schema è corretto
+        if Confirm::with_theme(&ColorfulTheme::default())
+            .with_prompt("Lo schema è corretto?")
+            .default(true)
+            .interact()? {
+            break;
+        }
+
+        // Chiedi se si vuole aggiungere una parola
+        if Confirm::with_theme(&ColorfulTheme::default())
+            .with_prompt("Vuoi aggiungere una parola?")
+            .default(false)
+            .interact()?
+        {
+            let parola = dialoguer::Input::<String>::with_theme(&ColorfulTheme::default())
+                .with_prompt("Inserisci la parola da aggiungere")
+                .interact_text()?;
+            // aggiungiamo la parola al dizionario
+            dictionary.add_word(&parola)?;
+            info!("Parola aggiunta: {}", parola);
+        }
+    }
 
     Ok(())
 }

@@ -16,6 +16,7 @@ use tokio::{
 #[derive(Debug, Clone, Default)]
 pub struct Dictionary {
     pub words: Arc<HashSet<String>>,
+    pub file_path: Option<String>,
 }
 
 impl Dictionary {
@@ -37,6 +38,7 @@ impl Dictionary {
             }
         }
         self.words = Arc::new(set);
+        self.file_path = Some(file_path.to_string());
 
         Ok(())
     }
@@ -182,6 +184,22 @@ impl Dictionary {
         }
         true
     }
+
+    /// Aggiunge una parola al dizionario e la salva anche nel file.
+    ///
+    /// # Arguments
+    /// * `word` - La parola da aggiungere.
+    pub fn add_word(&mut self, word: &str) -> Result<(), Box<dyn Error>> {
+        if Arc::make_mut(&mut self.words).insert(word.to_string())
+            && let Some(ref path) = self.file_path
+        {
+            use std::fs::OpenOptions;
+            use std::io::Write;
+            let mut file = OpenOptions::new().create(true).append(true).open(path)?;
+            writeln!(file, "{word}")?;
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -244,6 +262,7 @@ mod tests {
 
         // 1. Prepara un dizionario con poche parole
         let dictionary = Dictionary {
+            file_path: None,
             words: Arc::new(HashSet::from([
                 "intitto".to_string(),
                 "intitro".to_string(),

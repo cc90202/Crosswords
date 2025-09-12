@@ -17,8 +17,11 @@ use std::str::FromStr;
 use tokio::fs::read_to_string;
 use tracing::info;
 
+#[cfg(debug_assertions)]
+use colored::Colorize;
+
 /// Struttura che rappresenta una cella del cruciverba
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Hash, PartialEq, Eq)]
 pub struct CrosswordCell {
     pub letter: Option<char>, // La lettera inserita, se presente
     pub number: Option<u8>,   // Il numero della cella, se presente, potrebbe esser vuota
@@ -241,6 +244,10 @@ impl Crossword {
         Ok(())
     }
 
+    /// Setter per la griglia del cruciverba
+    ///
+    /// # Arguments
+    /// * `grid` - Un riferimento a una matrice di `CrosswordCell` da impostare come griglia del cruciverba.
     pub fn set_grid(&mut self, grid: &[Vec<CrosswordCell>]) {
         _ = std::mem::replace(&mut self.grid, grid.to_vec());
     }
@@ -454,15 +461,22 @@ impl Crossword {
     fn get_cells_from_word(&self, word: &Word) -> Vec<&CrosswordCell> {
         word.cells.iter().map(|&(r, c)| &self.grid[r][c]).collect()
     }
-    // TODO: raffinare
+
+    /// Crea il dizionario zip tra cells.number e word.chars()
+    /// es: [(1, 'A'), (2, 'B'), (3, 'C')]
+    /// La lunghezza della parola deve essere uguale al numerodelle celle.
+    ///
+    /// # Arguments
+    /// * `cells` - Un slice di riferimenti a `CrosswordCell`.
+    /// * `word` - La parola da cui creare il dizionario.
+    ///
+    /// # Returns
+    /// Un `Result` che contiene un `HashMap` con la mappatura tra numero e carattere
     fn join(
         &self,
         cells: &[&CrosswordCell],
         word: &str,
     ) -> Result<HashMap<u8, char>, Box<dyn Error>> {
-        // Crea il dizionario zip tra cells.number e word.chars()
-        // es: [(1, 'A'), (2, 'B'), (3, 'C')]
-        // La lunghezza della parola deve essere uguale al numerodelle celle.
         if cells.len() != word.len() {
             return Err(
                 "La lunghezza della parola deve essere uguale alla lunghezza delle celle".into(),
@@ -474,7 +488,6 @@ impl Crossword {
             .map(|cell| cell.number.expect("Cella senza numero"))
             .zip(word.chars())
             .collect();
-        //dbg!(&zip);
 
         Ok(zip)
     }
@@ -623,7 +636,6 @@ impl Crossword {
     /// # Returns
     /// * `Result<(), Box<dyn Error>>` - Un risultato che indica se il cruciverba è stato risolto correttamente.
     pub fn solve(&mut self, dictionary: &Dictionary) -> Result<(), Box<dyn Error>> {
-        use colored::*;
         self.fill_with_provided_letters()?;
 
         let words = self.extract_words();
@@ -803,7 +815,7 @@ impl Crossword {
     ) -> Result<HashSet<String>, Box<dyn std::error::Error>> {
         let mut per_riduzione_1 = hashset![];
         let word_cells: Vec<&CrosswordCell> = self.words[set_1 - 1].iter().collect();
-        //dbg!(&word_cells);
+
         let f = found.get(&(set_1 - 1)).unwrap();
         for word in f.as_ref() {
             let s = self.get_common_letters_between_words(&word_cells, word, intersection)?;
@@ -812,7 +824,7 @@ impl Crossword {
 
         let mut per_riduzione_2 = hashset![];
         let word_cells: Vec<&CrosswordCell> = self.words[set_2 - 1].iter().collect();
-        //dbg!(&word_cells);
+
         let f = found.get(&(set_2 - 1)).unwrap();
         for word in f.as_ref() {
             let s = self.get_common_letters_between_words(&word_cells, word, intersection)?;
@@ -989,6 +1001,18 @@ impl Crossword {
         intersections.sort_by_key(|(_, intersection)| std::cmp::Reverse(intersection.len()));
         intersections
     }
+
+    /// Ottiene tutte le celle non completate (con numero ma senza lettera)
+    ///
+    /// # Returns
+    /// Un `Vec` di riferimenti a `CrosswordCell` che rappresentano le celle non completate.
+    pub fn get_unresolved_cells(&self) -> HashSet<&CrosswordCell> {
+        self.grid
+            .iter()
+            .flat_map(|row| row.iter())
+            .filter(|cell| cell.number.is_some() && cell.letter.is_none())
+            .collect()
+    }
 }
 
 #[cfg(test)]
@@ -1043,7 +1067,6 @@ mod tests {
             .expect("Errore caricamento schema");
         // Cerca le parole disponibili
         let words = crossword.extract_words();
-        dbg!(&words);
 
         let mut masks = Vec::new();
         // Per ogni parola disponibile ricava la maschera di ricerca
@@ -1051,8 +1074,6 @@ mod tests {
             // Processa la parola
             masks.push(word.as_mask(crossword.get_grid()));
         });
-
-        dbg!(&masks);
 
         assert!(masks.len() > 0);
     }
