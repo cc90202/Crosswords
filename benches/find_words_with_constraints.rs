@@ -33,6 +33,7 @@ fn load_dictionary_from_file_sync(path: &str) -> Dictionary {
 
     Dictionary {
         words: Arc::new(set),
+        file_path: None,
     }
 }
 
