@@ -185,7 +185,7 @@ impl Dictionary {
         true
     }
 
-    /// Aggiunge una parola al dizionario e la salva anche nel file.
+    /// Aggiunge una parola al dizionario, se non esiste, e la salva anche nel file.
     ///
     /// # Arguments
     /// * `word` - La parola da aggiungere.

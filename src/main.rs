@@ -24,13 +24,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with(tracing_subscriber::fmt::layer())
         .init();
 
-    info!("Welcome to Parole Crociate Crittografate!");
+    info!("Benvenuti in Parole Crociate Crittografate!");
 
     // Carica il dizionario di parole italiane
     info!("Carico dizionario...");
     let mut dictionary = Dictionary::default();
     dictionary
-        .load_from_file("resources/660000_parole_italiane.txt")
+        .load_from_file("resources/dizionario_ita.txt")
         .await?;
     info!("Dizionario caricato con {}", dictionary.count());
 
@@ -88,7 +88,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         if Confirm::with_theme(&ColorfulTheme::default())
             .with_prompt("Lo schema è corretto?")
             .default(true)
-            .interact()? {
+            .interact()?
+        {
             break;
         }
 
