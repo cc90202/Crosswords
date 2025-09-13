@@ -1,1 +1,5 @@
 /target
+/.idea
+*.xml
+*.log
+*.lock
