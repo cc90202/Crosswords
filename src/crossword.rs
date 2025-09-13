@@ -164,6 +164,7 @@ pub struct Crossword {
     grid: Vec<Vec<CrosswordCell>>,
     words: Vec<Vec<CrosswordCell>>,
     provided_letters: Vec<(u8, char)>, // Numeri e lettere fornite inizialmente
+    no_clear: bool,
 }
 
 // Sposta questi alias dopo gli import, prima della definizione delle struct
@@ -521,6 +522,25 @@ impl Crossword {
         Ok(())
     }
 
+    /// Aggiunge una lettera a quelle già fornite inizialmente
+    ///
+    /// # Arguments
+    /// * `cells` - il numero della cella a cui far corrispondere la lettera.
+    /// * `letter` - la lettera da aggiungere.
+    pub fn set_cell_and_letter(&mut self, cell: u8, letter: char) -> Result<(), Box<dyn Error>> {
+        // riempio le celle con le lettere fornite
+        let mut provided = std::mem::take(&mut self.provided_letters);
+        provided.push((cell, letter.to_ascii_uppercase()));
+
+        for (number, letter) in &provided {
+            self.fill_number_with_letter(*number, *letter)?;
+        }
+
+        self.provided_letters = provided.clone(); // clone di pochissimi elementi
+        self.no_clear = true;
+        Ok(())
+    }
+
     /// Verifica se una cella è un vuota (senza lettera e numero)
     ///
     /// # Arguments
@@ -636,7 +656,10 @@ impl Crossword {
     /// # Returns
     /// * `Result<(), Box<dyn Error>>` - Un risultato che indica se il cruciverba è stato risolto correttamente.
     pub fn solve(&mut self, dictionary: &Dictionary) -> Result<(), Box<dyn Error>> {
-        self.fill_with_provided_letters()?;
+        if !self.no_clear {
+            self.fill_with_provided_letters()?;
+            info!("Provided letters");
+        }
 
         let words = self.extract_words();
         info!("Words: {}", words.len());

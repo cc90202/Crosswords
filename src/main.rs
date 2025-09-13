@@ -76,35 +76,55 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     loop {
         crossword.solve(&dictionary)?;
-
-        let unresolved = crossword.get_unresolved_cells();
-        if !unresolved.is_empty() {
-            unresolved.iter().for_each(|cell| {
-                warn!("Cella non risolta: [{}]", cell.number.unwrap());
-            });
+        {
+            let unresolved = crossword.get_unresolved_cells();
+            if !unresolved.is_empty() {
+                unresolved.iter().for_each(|cell| {
+                    warn!("Cella non risolta: [{}]", cell.number.unwrap());
+                });
+            }
         }
 
-        // Chiedi se lo schema è corretto
-        if Confirm::with_theme(&ColorfulTheme::default())
-            .with_prompt("Lo schema è corretto?")
-            .default(true)
-            .interact()?
-        {
-            break;
-        }
+        // Mostra un menu con le opzioni
+        let scelta = dialoguer::Select::with_theme(&ColorfulTheme::default())
+            .with_prompt("Scegli un'opzione")
+            .items(&["Aggiungi parola", "Cambia lettera", "Risolvi", "Esci"])
+            .default(3)
+            .interact()?;
 
-        // Chiedi se si vuole aggiungere una parola
-        if Confirm::with_theme(&ColorfulTheme::default())
-            .with_prompt("Vuoi aggiungere una parola?")
-            .default(false)
-            .interact()?
-        {
-            let parola = dialoguer::Input::<String>::with_theme(&ColorfulTheme::default())
-                .with_prompt("Inserisci la parola da aggiungere")
-                .interact_text()?;
-            // aggiungiamo la parola al dizionario
-            dictionary.add_word(&parola)?;
-            info!("Parola aggiunta: {}", parola);
+        match scelta {
+            0 => {
+                // Aggiungi parola
+                let parola = dialoguer::Input::<String>::with_theme(&ColorfulTheme::default())
+                    .with_prompt("Inserisci la parola da aggiungere")
+                    .interact_text()?;
+                dictionary.add_word(&parola)?;
+                info!("Parola aggiunta: {}", parola);
+            }
+            1 => {
+                // Cambia lettera
+                // Qui puoi aggiungere la logica per cambiare una lettera nello schema
+                // Cambia lettera
+                let cella = dialoguer::Input::<u32>::with_theme(&ColorfulTheme::default())
+                    .with_prompt("Inserisci il numero della cella")
+                    .interact_text()?;
+                let lettera = dialoguer::Input::<char>::with_theme(&ColorfulTheme::default())
+                    .with_prompt("Inserisci la lettera")
+                    .interact_text()?;
+                crossword.set_cell_and_letter(cella as u8, lettera)?;
+                info!(
+                    "Modifica richiesta: cella {} -> lettera '{}'",
+                    cella, lettera
+                );
+                // Qui puoi aggiungere la logica per aggiornare la cella nello schema
+            }
+            2 => {
+                // Non fare nulla, si prosegue nel loop e risolve nuovamente.
+            }
+            3 => {
+                break;
+            }
+            _ => unreachable!(),
         }
     }
 
